@@ -153,6 +153,7 @@ const char* dq_test_rname( int32 r ) {
 		case NEED_DQ_CLAIM_CASH_FULL: return "CASH_FULL";
 		case NEED_DQ_CLAIM_NOT_READY: return "NOT_READY";
 		case NEED_DQ_CLAIM_BAD_TIER: return "BAD_TIER";
+		case NEED_DQ_CLAIM_LINKED: return "LINKED";
 		default: return "?";
 	}
 }
@@ -1139,6 +1140,97 @@ bool need_dq_selftest( const char* out_path ) {
 
 		dq_query_str( "DELETE FROM `need_summer_attendance_family_member` WHERE `account_id` BETWEEN 3999601 AND 3999609" );
 		dq_query_str( "DELETE FROM `need_summer_attendance_family_group` WHERE `group_name`='dq_selftest'" );
+	}
+
+	// ---- LG: linked-account guard (2026-11-30). Test accounts 3999621..3999626 get login rows
+	// (userid dqlg_t1..t6) and loginlog rows on 10.8.8.x at NOW(); claims come from other IPs.
+	{
+		const s_need_dq_day day = dq_test_weekday( 5, 2 );
+		char q[512];
+		const int32 guard_was = battle_config.need_daily_quest_link_guard;
+		const int32 minutes_was = battle_config.need_daily_quest_link_minutes;
+		const int32 days_was = battle_config.need_daily_quest_link_days;
+		battle_config.need_daily_quest_link_guard = 1;
+		battle_config.need_daily_quest_link_minutes = 30;
+		battle_config.need_daily_quest_link_days = 14;
+		auto cleanup = [&]() {
+			dq_query_str( "DELETE FROM `loginlog` WHERE `user` LIKE 'dqlg_t%' AND `ip` LIKE '10.8.8.%'" );
+			dq_query_str( "DELETE FROM `login` WHERE `account_id` BETWEEN 3999621 AND 3999626 AND `userid` LIKE 'dqlg_t%'" );
+			dq_query_str( "DELETE FROM `need_dq_link_block` WHERE `day_key`>='2099-01-01'" );
+		};
+		cleanup();
+		for( uint32 i = 1; i <= 6; i++ ) {
+			safesnprintf( q, sizeof( q ), "INSERT INTO `login` (`account_id`,`userid`,`user_pass`,`sex`,`email`) VALUES (%u,'dqlg_t%u','x','M','a@a.com')", 3999620 + i, i );
+			dq_query_str( q );
+		}
+		auto login_at = [&]( uint32 i, const char* ip, const char* when ) {
+			safesnprintf( q, sizeof( q ), "INSERT INTO `loginlog` (`time`,`ip`,`user`,`rcode`,`log`) VALUES (%s,'%s','dqlg_t%u',100,'login ok')", when, ip, i );
+			dq_query_str( q );
+		};
+		login_at( 1, "10.8.8.1", "NOW() - INTERVAL 5 MINUTE" );     // t1 and t2: 3 minutes apart -> linked
+		login_at( 2, "10.8.8.1", "NOW() - INTERVAL 2 MINUTE" );
+		login_at( 3, "10.8.8.1", "NOW() - INTERVAL 3 HOUR" );       // t3: same IP, hours apart -> not linked
+		login_at( 4, "10.8.8.1", "NOW() - INTERVAL 4 MINUTE" );     // t4: linked, approved family
+		login_at( 1, "10.8.8.9", "NOW() - INTERVAL 20 DAY" );       // t5: linked only 20 days ago -> too old
+		login_at( 5, "10.8.8.9", "NOW() - INTERVAL 20 DAY + INTERVAL 1 MINUTE" );
+		login_at( 6, "10.8.8.7", "NOW() - INTERVAL 10 MINUTE" );    // t6 and t5: linked now
+		login_at( 5, "10.8.8.7", "NOW() - INTERVAL 12 MINUTE" );
+
+		s_need_dq_actor acts[7];
+		for( uint32 i = 1; i <= 6; i++ ) {
+			acts[i] = dq_test_actor( 3999620 + i, 3999630 + i, 110 );
+			need_dq_core_accept( day, acts[i] );
+			dq_test_collect( day, acts[i], 45 );
+			need_dq_core_submit( day, acts[i], nullptr, gained );   // delivery 30
+		}
+		char shared[16];
+		uint32 before_any = need_dq_linked_claimant( day.key, acts[2].account_id, shared );
+		r = need_dq_core_claim( day, acts[1], 20, "10.8.0.1", 0 );
+		need_dq_claim_finish( day.key, acts[1].account_id, 20, true );
+		t.check( "LG-1", before_any == 0 && r == NEED_DQ_OK, "first account of a linked pair -> %s (no linked claim before: %u)", dq_test_rname( r ), before_any );
+
+		uint32 linked = need_dq_linked_claimant( day.key, acts[2].account_id, shared );
+		r = need_dq_core_claim( day, acts[2], 20, "10.8.0.2", 0 );
+		safesnprintf( q, sizeof( q ), "SELECT COUNT(*) FROM `need_dq_claim` WHERE `day_key`='%s' AND `account_id`='%u'", day.key, acts[2].account_id );
+		uint32 rows2 = dq_test_count( q );
+		safesnprintf( q, sizeof( q ), "SELECT COUNT(*) FROM `need_dq_link_block` WHERE `day_key`='%s' AND `account_id`='%u' AND `linked_account_id`='%u' AND `tier`=20 AND INET6_NTOA(`shared_ip`)='10.8.8.1' AND INET6_NTOA(`claim_ip`)='10.8.0.2'", day.key, acts[2].account_id, acts[1].account_id );
+		uint32 logged = dq_test_count( q );
+		t.check( "LG-2", r == NEED_DQ_CLAIM_LINKED && linked == acts[1].account_id && strcmp( shared, "10.8.8.1" ) == 0 && rows2 == 0 && logged == 1,
+			"linked account from another IP -> %s (linked %u via %s), no claim row, review rows %u", dq_test_rname( r ), linked, shared, logged );
+
+		r = need_dq_core_claim( day, acts[3], 20, "10.8.0.3", 0 );
+		need_dq_claim_finish( day.key, acts[3].account_id, 20, true );
+		t.check( "LG-3", r == NEED_DQ_OK, "same IP but 3 hours apart (window 30 min) -> %s", dq_test_rname( r ) );
+
+		r = need_dq_core_claim( day, acts[4], 20, "10.8.0.4", 77 );
+		need_dq_claim_finish( day.key, acts[4].account_id, 20, true );
+		t.check( "LG-4", r == NEED_DQ_OK, "linked but approved family member -> %s", dq_test_rname( r ) );
+
+		// t6 claims with the guard off and is certainly not paid (status 2); t5 is linked to t6 now and to t1
+		// only 20 days ago: neither a status 2 row nor an old link takes the day
+		battle_config.need_daily_quest_link_guard = 0;
+		r = need_dq_core_claim( day, acts[6], 20, "10.8.0.6", 0 );
+		bool t6_failed = need_dq_claim_finish( day.key, acts[6].account_id, 20, false );
+		battle_config.need_daily_quest_link_guard = 1;
+		e_need_dq_result r5 = need_dq_core_claim( day, acts[5], 20, "10.8.0.5", 0 );
+		need_dq_claim_finish( day.key, acts[5].account_id, 20, true );
+		t.check( "LG-5", r == NEED_DQ_OK && t6_failed && r5 == NEED_DQ_OK,
+			"linked account with a not-paid row (2) and an account linked only 20 days ago (look-back 14) -> %s", dq_test_rname( r5 ) );
+
+		// t6 tries again on its status 2 row: the retry is guarded too (t5 has claimed meanwhile)
+		r = need_dq_core_claim( day, acts[6], 20, "10.8.0.6", 0 );
+		safesnprintf( q, sizeof( q ), "SELECT `status` FROM `need_dq_claim` WHERE `day_key`='%s' AND `account_id`='%u' AND `tier`=20", day.key, acts[6].account_id );
+		t.check( "LG-6", r == NEED_DQ_CLAIM_LINKED && dq_test_count( q ) == 2, "retry of a not-paid claim, linked account claimed meanwhile -> %s, row stays 2", dq_test_rname( r ) );
+
+		battle_config.need_daily_quest_link_guard = 0;
+		r = need_dq_core_claim( day, acts[2], 20, "10.8.0.2", 0 );
+		need_dq_claim_finish( day.key, acts[2].account_id, 20, true );
+		t.check( "LG-7", r == NEED_DQ_OK, "the refused account with the guard off -> %s (switch works)", dq_test_rname( r ) );
+
+		battle_config.need_daily_quest_link_guard = guard_was;
+		battle_config.need_daily_quest_link_minutes = minutes_was;
+		battle_config.need_daily_quest_link_days = days_was;
+		cleanup();
 	}
 
 	// ---- KST-1: day boundary at 04:00 KST (operator decision 2026-10-22), independent of the host time zone

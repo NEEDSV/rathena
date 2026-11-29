@@ -119,3 +119,22 @@ CREATE TABLE IF NOT EXISTS `need_dq_ip_daily` (
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`day_key`,`ip`)
 ) ENGINE=InnoDB;
+
+-- I. Claims refused by the linked-account guard (2026-11-30), for GM review only.
+--    Two accounts are linked when loginlog shows them on the same IP within
+--    need_daily_quest_link_minutes during the last need_daily_quest_link_days days.
+--    The guard itself reads loginlog / login / need_dq_claim; a missing table here only loses the review row.
+CREATE TABLE IF NOT EXISTS `need_dq_link_block` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `day_key` date NOT NULL,
+  `account_id` int unsigned NOT NULL,
+  `char_id` int unsigned NOT NULL,
+  `tier` tinyint unsigned NOT NULL,
+  `claim_ip` varbinary(16) NOT NULL,
+  `linked_account_id` int unsigned NOT NULL,
+  `shared_ip` varbinary(16) NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `day_account` (`day_key`,`account_id`),
+  KEY `linked` (`linked_account_id`)
+) ENGINE=InnoDB;

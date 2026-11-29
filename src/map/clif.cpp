@@ -23531,6 +23531,35 @@ void clif_parse_refineui_add( int32 fd, map_session_data* sd ){
 }
 
 /**
+ * NEED (2026-11-30): the daily quest gives account-bound Blacksmith Blessings, and a bound stack never
+ * merges with a normal stack of the same item. pc_search_inventory only finds the first stack, so a
+ * player holding both kinds could be refused although the total is enough. This collects stacks
+ * (bound ones first, so the tradable ones are kept) until amount is reached.
+ * @return false when the unequipped stacks hold less than amount (out is then incomplete)
+ */
+static bool need_collect_stacks( const map_session_data* sd, t_itemid nameid, int32 amount, std::vector<std::pair<int16, int32>>& out ){
+	out.clear();
+	for( int32 pass = 0; pass < 2 && amount > 0; pass++ ){
+		for( int16 i = 0; i < MAX_INVENTORY && amount > 0; i++ ){
+			const struct item& it = sd->inventory.u.items_inventory[i];
+
+			if( it.nameid != nameid || it.amount <= 0 || it.equip != 0 ){
+				continue;
+			}
+			if( ( pass == 0 ) != ( it.bound != BOUND_NONE ) ){
+				continue;
+			}
+
+			int32 take = std::min<int32>( it.amount, amount );
+
+			out.emplace_back( i, take );
+			amount -= take;
+		}
+	}
+	return amount == 0;
+}
+
+/**
  * Client requests to try to refine an item.
  * 0aa3 <index>.W <material>.W <catalyst>.B
  */
@@ -23595,7 +23624,7 @@ void clif_parse_refineui_refine( int32 fd, map_session_data* sd ){
 		return;
 	}
 
-	int16 blacksmith_index = -1;
+	std::vector<std::pair<int16, int32>> blacksmith_stacks;
 	uint16 blacksmith_amount = 0;
 
 	// Check if the player has enough blacksmith blessings
@@ -23607,13 +23636,8 @@ void clif_parse_refineui_refine( int32 fd, map_session_data* sd ){
 			return;
 		}
 
-		// Check if the player has blacksmith blessings
-		if( ( blacksmith_index = pc_search_inventory( sd, ITEMID_BLACKSMITH_BLESSING ) ) < 0 ){
-			return;
-		}
-
-		// Check if the player has enough blacksmith blessings
-		if( sd->inventory.u.items_inventory[blacksmith_index].amount < blacksmith_amount ){
+		// Check if the player has enough blacksmith blessings (NEED: bound and normal stacks together)
+		if( !need_collect_stacks( sd, ITEMID_BLACKSMITH_BLESSING, blacksmith_amount, blacksmith_stacks ) ){
 			return;
 		}
 	}
@@ -23644,8 +23668,12 @@ void clif_parse_refineui_refine( int32 fd, map_session_data* sd ){
 	}
 
 	// Delete the required blacksmith blessings
-	if( blacksmith_amount > 0 && pc_delitem( sd, blacksmith_index, blacksmith_amount, 0, 0, LOG_TYPE_CONSUME ) ){
-		return;
+	if( blacksmith_amount > 0 ){
+		for( const auto& stack : blacksmith_stacks ){
+			if( pc_delitem( sd, stack.first, stack.second, 0, 0, LOG_TYPE_CONSUME ) ){
+				return;
+			}
+		}
 	}
 
 	// Try to refine the item
@@ -25469,17 +25497,16 @@ void clif_parse_item_reform_start( int32 fd, map_session_data* sd ){
 
 	// Check if all materials exist
 	for( const auto& material : base->materials ){
-		int16 material_index = pc_search_inventory( sd, material.first );
+		// NEED (2026-11-30): bound and normal stacks together (e.g. account-bound Blacksmith Blessings)
+		std::vector<std::pair<int16, int32>> stacks;
 
-		if( material_index < 0 ){
+		if( !need_collect_stacks( sd, material.first, material.second, stacks ) ){
 			return;
 		}
 
-		if( sd->inventory.u.items_inventory[material_index].amount < material.second ){
-			return;
+		for( const auto& stack : stacks ){
+			materials[stack.first] += static_cast<uint16>( stack.second );
 		}
-
-		materials[material_index] = material.second;
 	}
 
 	// Remove the material

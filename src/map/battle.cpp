@@ -9098,6 +9098,9 @@ static const struct _battle_data {
 	{ "need_newbie_party_exp_bonus_max_members", &battle_config.need_newbie_party_exp_bonus_max_members, 6, 1, MAX_PARTY,   },
 	{ "need_daily_quest_enable",             &battle_config.need_daily_quest_enable,          0,      0,      1,              },
 	{ "need_daily_quest_debug",              &battle_config.need_daily_quest_debug,           0,      0,      1,              },
+	{ "need_daily_quest_link_guard",         &battle_config.need_daily_quest_link_guard,      1,      0,      1,              },
+	{ "need_daily_quest_link_minutes",       &battle_config.need_daily_quest_link_minutes,    30,     1,      240,            },
+	{ "need_daily_quest_link_days",          &battle_config.need_daily_quest_link_days,       14,     1,      60,             },
 
 	{ "feature.dynamicnpc_timeout",         &battle_config.feature_dynamicnpc_timeout,      1000,   60000,  INT_MAX,        },
 	{ "feature.dynamicnpc_rangex",          &battle_config.feature_dynamicnpc_rangex,       2,      0,      INT_MAX,        },

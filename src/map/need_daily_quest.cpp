@@ -1763,6 +1763,63 @@ uint32 need_dq_family_group( uint32 account_id ) {
 	return group_id;
 }
 
+/*==========================================
+ * Linked-account guard (2026-11-30, operator decision after the IP rotation case of 2026-11-29).
+ * The IP rule above only compares the IP of the claim, so changing the IP right before each claim
+ * (VPN, proxy, mobile reconnect) passed it. Here two accounts are linked when loginlog shows them
+ * logging in from the same IP within need_daily_quest_link_minutes of each other during the last
+ * need_daily_quest_link_days days; a linked account that already claimed today (status 0 or 1)
+ * takes the day for both. The query starts from this account's own logins (one loginlog scan),
+ * then follows the ip index. A failing query fails open: the IP rule alone applies.
+ *------------------------------------------*/
+uint32 need_dq_linked_claimant( const char* day_key, uint32 account_id, char (&shared_ip)[16] ) {
+	shared_ip[0] = '\0';
+	if( mmysql_handle == nullptr || !battle_config.need_daily_quest_link_guard )
+		return 0;
+	const int32 minutes = battle_config.need_daily_quest_link_minutes;
+	// STRAIGHT_JOIN keeps this account's own logins first: left to the optimizer, MariaDB scanned all of
+	// loginlog as `b` and sorted it (0.42 s on the live data of 2026-11-30, about 5 ms this way).
+	if( SQL_ERROR == Sql_Query( mmysql_handle,
+		"SELECT STRAIGHT_JOIN `d`.`account_id`,`b`.`ip` FROM "
+		"(SELECT `ip`,`time` FROM `loginlog` WHERE `user`=(SELECT `userid` FROM `login` WHERE `account_id`='%u') "
+		"AND `rcode`=100 AND `time`>=NOW() - INTERVAL %d DAY) `a` "
+		"JOIN `loginlog` `b` ON `b`.`ip`=`a`.`ip` AND `b`.`rcode`=100 "
+		"AND `b`.`time` BETWEEN `a`.`time` - INTERVAL %d MINUTE AND `a`.`time` + INTERVAL %d MINUTE "
+		"JOIN `login` `lb` ON `lb`.`userid`=`b`.`user` AND `lb`.`account_id`<>'%u' "
+		"JOIN `need_dq_claim` `d` ON `d`.`day_key`='%s' AND `d`.`account_id`=`lb`.`account_id` AND `d`.`status` IN (0,1) "
+		"LIMIT 1",
+		account_id, battle_config.need_daily_quest_link_days, minutes, minutes, account_id, day_key ) ) {
+		Sql_ShowDebug( mmysql_handle );
+		ShowWarning( "need_daily_quest: linked-account check failed for account %u, only the IP rule applies\n", account_id );
+		return 0;
+	}
+	uint32 linked = 0;
+	if( SQL_SUCCESS == Sql_NextRow( mmysql_handle ) ) {
+		linked = dq_col_u32( 0 );
+		std::string ip = dq_col_str( 1 );
+		if( ip.size() < sizeof( shared_ip ) && strspn( ip.c_str(), "0123456789." ) == ip.size() )
+			safestrncpy( shared_ip, ip.c_str(), sizeof( shared_ip ) );
+	}
+	Sql_FreeResult( mmysql_handle );
+	return linked;
+}
+
+namespace {
+
+// GM review list of the claims the linked-account guard refused. Never changes the claim result:
+// a missing table only loses the review row (the map-server log keeps the same line).
+void dq_log_link_block( const char* day_key, const s_need_dq_actor& actor, uint16 tier, const char* ip, uint32 linked, const char* shared_ip ) {
+	ShowInfo( "need_daily_quest: claim %s account %u char %u tier %u from %s refused, linked account %u already claimed (shared IP %s)\n",
+		day_key, actor.account_id, actor.char_id, tier, ip, linked, shared_ip[0] != '\0' ? shared_ip : "?" );
+	if( SQL_ERROR == Sql_Query( mmysql_handle,
+		"INSERT INTO `need_dq_link_block` (`day_key`,`account_id`,`char_id`,`tier`,`claim_ip`,`linked_account_id`,`shared_ip`) "
+		"VALUES ('%s','%u','%u','%u',INET6_ATON('%s'),'%u',INET6_ATON('%s'))",
+		day_key, actor.account_id, actor.char_id, tier, ip, linked, shared_ip[0] != '\0' ? shared_ip : "0.0.0.0" ) )
+		Sql_ShowDebug( mmysql_handle );
+}
+
+}  // namespace
+
 e_need_dq_result need_dq_core_claim( const s_need_dq_day& day, const s_need_dq_actor& actor, uint16 tier, const char* ip, uint32 family_group ) {
 	if( !dq_active() )
 		return NEED_DQ_DISABLED;
@@ -1804,6 +1861,17 @@ e_need_dq_result need_dq_core_claim( const s_need_dq_day& day, const s_need_dq_a
 	if( exists && status == 0 ) {
 		dq_rollback();
 		return NEED_DQ_CLAIM_PENDING;   // not confirmed: never paid again automatically
+	}
+
+	// linked accounts share the day (2026-11-30), approved family members are exempt like the IP rule
+	if( family_group == 0 ) {
+		char shared_ip[16];
+		uint32 linked = need_dq_linked_claimant( day.key, actor.account_id, shared_ip );
+		if( linked != 0 ) {
+			dq_rollback();
+			dq_log_link_block( day.key, actor, tier, ip, linked, shared_ip );
+			return NEED_DQ_CLAIM_LINKED;
+		}
 	}
 
 	// IP of the day (honey songpyun rule)
