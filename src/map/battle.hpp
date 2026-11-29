@@ -908,6 +908,9 @@ struct Battle_Config
 	// NEED daily quest
 	int32 need_daily_quest_enable;
 	int32 need_daily_quest_debug;
+	int32 need_daily_quest_link_guard;
+	int32 need_daily_quest_link_minutes;
+	int32 need_daily_quest_link_days;
 	int32 feature_dynamicnpc_timeout;
 	int32 feature_dynamicnpc_rangex;
 	int32 feature_dynamicnpc_rangey;

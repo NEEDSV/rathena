@@ -43,7 +43,15 @@ enum e_need_dq_result : int32 {
 	NEED_DQ_CLAIM_CASH_FULL = -12,  ///< the cash balance has no room
 	NEED_DQ_CLAIM_NOT_READY = -13,  ///< account variables not loaded / no session IP
 	NEED_DQ_CLAIM_BAD_TIER = -14,
+	NEED_DQ_CLAIM_LINKED = -15,     ///< a linked account (same IP at close times in loginlog) already claimed today (not family)
 };
+
+/// Linked-account guard (2026-11-30): accounts that logged in from the same IP within
+/// need_daily_quest_link_minutes of each other during the last need_daily_quest_link_days days
+/// share one claim per day, whatever IP each one claims from. Approved family members are exempt.
+/// Returns the linked account that already claimed today (0 = none, or the guard is off / failed open)
+/// and its shared IP. Reads loginlog, which must live in the map-server database.
+uint32 need_dq_linked_claimant( const char* day_key, uint32 account_id, char (&shared_ip)[16] );
 
 /// Cash per tier and the family list of the daily quest (summer family tables, own event id: no other
 /// event's approvals are inherited).

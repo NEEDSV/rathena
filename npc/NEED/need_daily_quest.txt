@@ -25,6 +25,9 @@
 //= 2단계: 사냥 (보급관 수락 한 번으로 납품과 함께 시작, 단계마다 점수 즉시 확정).
 //= v1.5 Phase 5-Lite: 보상 받기 = 20/40/60/80점마다 10,000캐시 (계정·구간당 1번, 꿀송편과 같은 IP 규칙).
 //= 증표 (2026-10-22): 80점 수령 때 받는 캐릭터에게 증표(1000235) 1개, 보상 화면에서 증표 2개 -> 대장장이의 축복(6635) 1개.
+//=   2026-11-30: 교환한 축복은 계정 귀속(BOUND_ACCOUNT)으로 준다. 개인 창고는 되고 거래, 길드 창고, 노점은 안 된다.
+//=   (IP를 바꿔 가며 여러 계정으로 받아 한 계정에 모으던 악용 대응. 제련 UI와 개조는 귀속과 일반 축복을 합쳐 쓴다.)
+//= 연결 계정 (2026-11-30): 같은 IP로 가까운 시각에 접속한 계정끼리는 하루 1개 계정만 받는다 (-15, C++ need_dq_linked_claimant).
 //=   증표 거래 제한은 db/import/item_db.yml (같은 계정 개인 창고만).
 //= 가상 재료 이름과 NPC 위치는 임시값이다 (격리 시험용).
 //============================================================
@@ -495,6 +498,11 @@ L_Reward:
 	case -13:
 		callfunc "F_NEED_DQ_M", needtr("잠시 뒤 다시 시도해 주세요.", "Please try again shortly.");
 		break;
+	case -15:
+		callfunc "F_NEED_DQ_M", needtr("연결된 다른 계정이 오늘", "An account linked to yours");
+		callfunc "F_NEED_DQ_M", needtr("이미 보상을 받았습니다.", "already claimed today.");
+		callfunc "F_NEED_DQ_M", needtr("^777777(가족 승인은 GM에게 문의)^000000", "^777777(family approval: ask a GM)^000000");
+		break;
 	default:
 		callfunc "F_NEED_DQ_M", needtr("지금은 받을 수 없습니다.", "Cannot claim right now.");
 		callfunc "F_NEED_DQ_M", "(" + .@r + ")";
@@ -505,7 +513,9 @@ L_Reward:
 	close;
 
 L_TokenTrade:
-	// 증표 2개 -> 대장장이의 축복(6635, 거래 가능 그대로) 1개. 한 흐름 안에서 확인 -> delitem -> getitem.
+	// 증표 2개 -> 대장장이의 축복(6635, 계정 귀속) 1개 (2026-11-30). 확인 -> getitembound -> 실제로 늘었을 때만 delitem.
+	// 귀속 축복은 일반 축복과 다른 칸에 쌓이므로 칸이 없으면 지급이 실패할 수 있다. 그래도 스크립트는 계속 돌므로
+	// countitem 으로 지급을 확인한 뒤에 증표를 지운다.
 	callfunc "F_NEED_DQ_M", .@n$;
 	if (countitem(.@tok) < 2) {
 		callfunc "F_NEED_DQ_M", needtr("증표가 2개 필요합니다.", "You need 2 tokens.");
@@ -517,10 +527,18 @@ L_TokenTrade:
 		callfunc "F_NEED_DQ_Fit";
 		close;
 	}
+	.@bless0 = countitem(6635);
+	getitembound 6635, 1, BOUND_ACCOUNT;
+	if (countitem(6635) != .@bless0 + 1) {
+		callfunc "F_NEED_DQ_M", needtr("인벤토리 칸이 부족합니다.", "Not enough inventory room.");
+		callfunc "F_NEED_DQ_M", needtr("칸을 비우고 다시 교환해 주세요.", "Free a slot and trade again.");
+		callfunc "F_NEED_DQ_Fit";
+		close;
+	}
 	delitem .@tok, 2;
-	getitem 6635, 1;
 	callfunc "F_NEED_DQ_M", needtr("증표 2개를 받고", "Took 2 tokens and gave");
 	callfunc "F_NEED_DQ_M", needtr("^0055FF대장장이의 축복^000000 1개를 드렸습니다.", "^0055FF1 Blacksmith Blessing^000000.");
+	callfunc "F_NEED_DQ_M", needtr("^777777계정 귀속: 거래, 길드 창고 불가^000000", "^777777Account bound: no trade or guild storage^000000");
 	callfunc "F_NEED_DQ_M", needtr("남은 증표 ", "Tokens left: ") + countitem(.@tok) + needtr("개", "");
 	callfunc "F_NEED_DQ_Fit";
 	close;
