@@ -19,6 +19,7 @@
 #include <common/malloc.hpp>
 #include <common/mapindex.hpp>
 #include <common/mmo.hpp>
+#include <common/need_vicious_mind_persistence.hpp>
 #include <common/packets.hpp>
 #include <common/random.hpp>
 #include <common/showmsg.hpp>
@@ -274,11 +275,13 @@ int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
 
 	StringBuf_Init(&buf);
 	memset(save_status, 0, sizeof(save_status));
+	const auto online = util::umap_find(char_get_onlinedb(), p->account_id);
+	const bool refresh_zeny = online && online->vicious_mind_zeny_dirty_char_id == char_id;
 
 	if (
 		(p->base_exp != cp->base_exp) || (p->base_level != cp->base_level) ||
 		(p->job_level != cp->job_level) || (p->job_exp != cp->job_exp) ||
-		(p->zeny != cp->zeny) ||
+		refresh_zeny || (p->zeny != cp->zeny) ||
 		( strncmp( p->last_point.map, cp->last_point.map, sizeof( p->last_point.map ) ) != 0 ) ||
 		(p->last_point.x != cp->last_point.x) || (p->last_point.y != cp->last_point.y) || (p->last_point_instanceid != cp->last_point_instanceid) || 
 		( strncmp( p->save_point.map, cp->save_point.map, sizeof( p->save_point.map ) ) != 0 ) ||
@@ -525,6 +528,8 @@ int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
 
 	if( !errors ){
 		memcpy( cp.get(), p, sizeof( struct mmo_charstatus ) );
+		if (refresh_zeny)
+			online->vicious_mind_zeny_dirty_char_id = 0;
 	}
 
 	return 0;
@@ -1022,6 +1027,14 @@ int32 char_mmo_chars_fromsql( char_session_data& sd, CHARACTER_INFO chars[], uin
 
 //=====================================================================================================
 int32 char_mmo_char_fromsql(uint32 char_id, struct mmo_charstatus* p, bool load_everything) {
+	// An earlier map connection may have lost the COMMIT reply. Wait for its SQL
+	// connection to settle before loading a new live copy of the character.
+	if (load_everything && (!need_vicious_mind_lock(sql_handle, char_id) ||
+		!need_vicious_mind_unlock(sql_handle, char_id))) {
+		ShowError("Vicious Mind: could not synchronize character load for %u.\n", char_id);
+		return 0;
+	}
+
 	int32 i;
 	SqlStmt stmt{ *sql_handle };
 	struct s_point_str tmp_point;
