@@ -619,3 +619,333 @@ S_NBG_Result:
 	next;
 	return;
 }
+
+//============================================================
+// 전장 뉴비 장비 회수 (2026-11-13)
+//   교환 · 판매 · 창고 이동이 막힌 초보자 전장 장비(900125~900155)가
+//   인벤토리를 차지하지 않도록 플레이어가 직접 골라 영구 삭제한다.
+//
+//   - 회수 보상 · 환급 · 재화 지급은 없다.
+//   - 이 시스템에는 지급 이력/횟수 변수가 없다(무제한 무료 교환).
+//     회수도 어떤 변수도 바꾸지 않으므로 지급 정책은 그대로다.
+//   - 착용 중인 장비는 회수하지 않는다(장착 해제 안내).
+//   - 제련 · 카드 · 랜덤 옵션 · 등급이 붙은 장비는 회수하지 않는다.
+//     (item_db 상 제련 / 슬롯 / 등급이 모두 불가라 정상 경로로는
+//      생기지 않지만, 손실 방지를 위해 차단한다.)
+//   - 최종 동의 직후 인벤토리를 다시 읽어 선택 당시와 수량이
+//     다르면 아무것도 삭제하지 않는다.
+//   - 삭제는 인벤토리 슬롯(index) 단위로 하므로 대상 외 아이템,
+//     착용 중 / 옵션 장비는 건드리지 않는다.
+//
+//   진입점: npc/NEED/need_beginner.txt 낙원단 성장 지원관 메뉴
+//           -> callfunc "F_NEED_NBG_Reclaim";
+//============================================================
+
+// 회수 대상 ID 목록 = 초보자 전장 장비 선택 / 교환 메뉴가 지급하는 31종
+//   반환: 목록 크기 / 결과: @nbgr_id[]
+function	script	F_NEED_NBG_ReclaimIds	{
+	deletearray @nbgr_id[0], getarraysize(@nbgr_id);
+	setarray @nbgr_id[0],
+		900125, 900126, 900127,		// 기본 방어 세트 - 로브 (갑옷/망토/부츠)
+		900128, 900129, 900130,		// 기본 방어 세트 - 슈츠
+		900131, 900132, 900133,		// 기본 방어 세트 - 플레이트
+		900134, 900135, 900136,		// 배낭
+		900137, 900138, 900139,		// 신발
+		900140, 900141, 900142,		// 악세서리
+		900143, 900144, 900145,		// 방패
+		900146, 900147, 900148,		// 모자
+		900149, 900150, 900151,		// 중하단
+		900152, 900153, 900154, 900155;	// 딜 갑옷
+	return getarraysize(@nbgr_id);
+}
+
+// 대상 장비를 하나라도 가지고 있는지 (착용 중 포함)
+function	script	F_NEED_NBG_HasGear	{
+	.@n = callfunc("F_NEED_NBG_ReclaimIds");
+	for (.@i = 0; .@i < .@n; ++.@i) {
+		if (countitem(@nbgr_id[.@i]) > 0)
+			return 1;
+	}
+	return 0;
+}
+
+// getinventorylist 결과의 getarg(0)번째 항목에 부가 가치가 없는지
+//   제련 / 카드(각인 · 제작자 표시 포함) / 랜덤 옵션 / 등급 중
+//   하나라도 있으면 0
+function	script	F_NEED_NBG_ReclaimPlain	{
+	.@j = getarg(0);
+	if (@inventorylist_refine[.@j] > 0 || @inventorylist_enchantgrade[.@j] > 0)
+		return 0;
+	if (@inventorylist_card1[.@j] != 0 || @inventorylist_card2[.@j] != 0 || @inventorylist_card3[.@j] != 0 || @inventorylist_card4[.@j] != 0)
+		return 0;
+	for (.@k = 1; .@k <= 5; ++.@k) {
+		if (getd("@inventorylist_option_id" + .@k + "[" + .@j + "]") != 0)
+			return 0;
+	}
+	return 1;
+}
+
+// 인벤토리를 읽어 대상별 상태 수량을 채운다 (@nbgr_id 와 같은 순서)
+//   @nbgr_ok[]    회수 가능 (미착용 + 부가 옵션 없음)
+//   @nbgr_worn[]  착용 중
+//   @nbgr_mod[]   부가 옵션이 있어 회수 차단
+//   반환: 대상 목록 크기
+function	script	F_NEED_NBG_ReclaimScan	{
+	.@n = callfunc("F_NEED_NBG_ReclaimIds");
+	cleararray @nbgr_ok[0], 0, .@n;
+	cleararray @nbgr_worn[0], 0, .@n;
+	cleararray @nbgr_mod[0], 0, .@n;
+	getinventorylist;
+	for (.@j = 0; .@j < @inventorylist_count; ++.@j) {
+		.@i = inarray(@nbgr_id[0], @inventorylist_id[.@j]);
+		if (.@i < 0)
+			continue;
+		if (@inventorylist_equip[.@j])
+			@nbgr_worn[.@i] += @inventorylist_amount[.@j];
+		else if (callfunc("F_NEED_NBG_ReclaimPlain", .@j))
+			@nbgr_ok[.@i] += @inventorylist_amount[.@j];
+		else
+			@nbgr_mod[.@i] += @inventorylist_amount[.@j];
+	}
+	return .@n;
+}
+
+// 실제 삭제
+//   getarg(0) 대상 목록 위치 / getarg(1) 삭제 수량 / getarg(2) 확인 당시 회수 가능 수량
+//   반환: 삭제한 수량 (검증에 실패하면 0, 아무것도 삭제하지 않음)
+function	script	F_NEED_NBG_ReclaimDelete	{
+	.@i = getarg(0);
+	.@amt = getarg(1);
+	.@expect = getarg(2);
+	callfunc "F_NEED_NBG_ReclaimIds";
+	.@id = @nbgr_id[.@i];
+	if (.@id < 900125 || .@id > 900155 || .@amt < 1 || .@amt > .@expect)
+		return 0;
+
+	// 동의 직후 다시 읽어 슬롯 목록을 만든다.
+	getinventorylist;
+	.@c = 0;
+	.@sum = 0;
+	for (.@j = 0; .@j < @inventorylist_count; ++.@j) {
+		if (@inventorylist_id[.@j] != .@id || @inventorylist_equip[.@j])
+			continue;
+		if (!callfunc("F_NEED_NBG_ReclaimPlain", .@j))
+			continue;
+		.@idx[.@c] = @inventorylist_idx[.@j];
+		.@cnt[.@c] = @inventorylist_amount[.@j];
+		.@sum += .@cnt[.@c];
+		++.@c;
+	}
+	// 확인 화면 이후 수량이 바뀌었다면 삭제하지 않는다.
+	if (.@sum != .@expect)
+		return 0;
+
+	.@before = countitem(.@id);
+	.@left = .@amt;
+	for (.@s = 0; .@s < .@c && .@left > 0; ++.@s) {
+		.@take = (.@cnt[.@s] < .@left) ? .@cnt[.@s] : .@left;
+		if (!delitemidx(.@idx[.@s], .@take))
+			break;
+		.@left -= .@take;
+	}
+	.@done = .@before - countitem(.@id);
+	logmes "[NEED-NBG-RECLAIM] item=" + .@id + " req=" + .@amt + " done=" + .@done;
+	return .@done;
+}
+
+//------------------------------------------------------------
+// 회수 메뉴
+//------------------------------------------------------------
+function	script	F_NEED_NBG_Reclaim	{
+L_Top:
+	clear;
+	setdialogsize(460,380);
+	.@n = callfunc("F_NEED_NBG_ReclaimScan");
+	.@ok = 0;
+	.@worn = 0;
+	.@mod = 0;
+	for (.@i = 0; .@i < .@n; ++.@i) {
+		.@ok += @nbgr_ok[.@i];
+		.@worn += @nbgr_worn[.@i];
+		.@mod += @nbgr_mod[.@i];
+	}
+
+	mes needtr("^00AAFF[전장 뉴비 장비 회수]^000000", "^00AAFF[Return Newbie Battleground Gear]^000000");
+	mes "";
+	if (.@ok + .@worn + .@mod == 0) {
+		mes needtr("회수할 전장 뉴비 장비를 가지고 있지 않습니다.", "You have no Newbie Battleground Gear to return.");
+		next;
+		return;
+	}
+	mes needtr("전장 뉴비 장비를 회수할 수 있습니다.", "You can return your Newbie Battleground Gear.");
+	mes needtr("^FF0000회수된 장비는 영구 삭제되며,^000000", "^FF0000Returned gear is deleted permanently,^000000");
+	mes needtr("^FF0000복구 · 보상 · 환급이 제공되지 않습니다.^000000", "^FF0000with no restore, reward or refund.^000000");
+	mes "";
+	mes needtr("회수 가능 : ^0055FF", "Can be returned : ^0055FF") + .@ok + needtr("개^000000", "^000000");
+	if (.@worn)
+		mes needtr("착용 중 : ^FF9900", "Equipped : ^FF9900") + .@worn + needtr("개^000000 ^777777(장착 해제 후 회수)^000000", "^000000 ^777777(unequip first)^000000");
+	if (.@mod)
+		mes needtr("회수 불가 : ^FF0000", "Cannot return : ^FF0000") + .@mod + needtr("개^000000 ^777777(제련 · 카드 · 옵션 있음)^000000", "^000000 ^777777(refined / carded / options)^000000");
+	mes "";
+	mes needtr("^777777회수는 지급 조건을 바꾸지 않습니다.^000000", "^777777Returning gear does not change how gear is handed out.^000000");
+	next;
+
+	if (.@worn || .@mod) {
+		clear;
+		mes needtr("^00AAFF[회수 대상에서 제외된 장비]^000000", "^00AAFF[Gear left out]^000000");
+		mes "";
+		for (.@i = 0; .@i < .@n; ++.@i) {
+			if (@nbgr_worn[.@i])
+				mes "^FF9900" + getitemname(@nbgr_id[.@i]) + "^000000 x" + @nbgr_worn[.@i] + needtr(" ^777777(착용 중)^000000", " ^777777(equipped)^000000");
+			if (@nbgr_mod[.@i])
+				mes "^FF0000" + getitemname(@nbgr_id[.@i]) + "^000000 x" + @nbgr_mod[.@i] + needtr(" ^777777(부가 옵션 있음)^000000", " ^777777(has extras)^000000");
+		}
+		mes "";
+		if (.@worn)
+			mes needtr("착용 중인 장비는 ^0055FF장착 해제^000000한 뒤 다시 말을 걸어 주세요.", "^0055FFUnequip^000000 worn gear first, then talk to me again.");
+		if (.@mod)
+			mes needtr("^777777부가 옵션이 있는 장비는 손실 방지를 위해 회수하지 않습니다.^000000", "^777777Gear with extras is not taken back, to avoid losing them.^000000");
+		next;
+	}
+
+	if (.@ok == 0) {
+		clear;
+		mes needtr("^00AAFF[전장 뉴비 장비 회수]^000000", "^00AAFF[Return Newbie Battleground Gear]^000000");
+		mes "";
+		mes needtr("지금 회수할 수 있는 장비가 없습니다.", "There is no gear you can return right now.");
+		next;
+		return;
+	}
+
+	// 선택 메뉴: 회수 가능한 대상만 표시한다.
+	deletearray .@map[0], getarraysize(.@map);
+	.@menu$ = "";
+	.@m = 0;
+	for (.@i = 0; .@i < .@n; ++.@i) {
+		if (@nbgr_ok[.@i] < 1)
+			continue;
+		.@map[.@m] = .@i;
+		.@menu$ += getitemname(@nbgr_id[.@i]) + " x" + @nbgr_ok[.@i] + ":";
+		++.@m;
+	}
+	// 빈 항목("")으로 숨기지 않고, 실제 표시하는 항목만 이어 붙인다.
+	.@allpos = -1;
+	if (.@ok >= 2) {
+		.@allpos = .@m;
+		.@menu$ += needtr("^FF0000보유 대상 장비 전체 회수^000000", "^FF0000Return all of it^000000") + " (" + .@ok + "):";
+	}
+	.@menu$ += needtr("돌아가기", "Back");
+
+	clear;
+	mes needtr("^00AAFF[전장 뉴비 장비 회수]^000000", "^00AAFF[Return Newbie Battleground Gear]^000000");
+	mes "";
+	mes needtr("회수할 장비를 골라 주세요.", "Choose the gear to return.");
+	mes needtr("^777777착용 중이거나 부가 옵션이 있는 장비는 목록에 없습니다.^000000", "^777777Worn gear and gear with extras are not listed.^000000");
+	.@sel = select(.@menu$) - 1;
+
+	if (.@sel == .@allpos) {
+		callsub S_NBGR_All, .@n;
+		goto L_Top;
+	}
+	if (.@sel < 0 || .@sel >= .@m)
+		return;
+
+	// 개별 회수
+	.@i = .@map[.@sel];
+	.@id = @nbgr_id[.@i];
+	.@have = @nbgr_ok[.@i];
+	.@amt = 1;
+	if (.@have > 1) {
+		clear;
+		mes needtr("^00AAFF[전장 뉴비 장비 회수]^000000", "^00AAFF[Return Newbie Battleground Gear]^000000");
+		mes "";
+		mes "^0055FF" + getitemname(.@id) + "^000000 x" + .@have;
+		mes needtr("몇 개를 회수할까요? ", "How many will you return? ") + "(1 ~ " + .@have + ")";
+		next;
+		if (input(.@amt, 1, .@have) != 0) {
+			clear;
+			mes needtr("^00AAFF[전장 뉴비 장비 회수]^000000", "^00AAFF[Return Newbie Battleground Gear]^000000");
+			mes "";
+			mes needtr("수량이 올바르지 않아 회수하지 않았습니다.", "That amount is not valid, so nothing was returned.");
+			next;
+			goto L_Top;
+		}
+	}
+
+	clear;
+	mes needtr("^00AAFF[최종 확인]^000000", "^00AAFF[Final Check]^000000");
+	mes "";
+	mes "^0055FF" + getitemname(.@id) + "^000000 x" + .@amt;
+	mes "";
+	mes needtr("^FF0000위 장비가 영구 삭제됩니다.^000000", "^FF0000The gear above will be deleted permanently.^000000");
+	mes needtr("^FF0000복구 · 보상 · 환급은 없습니다.^000000", "^FF0000There is no restore, reward or refund.^000000");
+	mes needtr("계속하시겠습니까?", "Do you want to continue?");
+	next;
+	if (select(needtr("^FF0000회수한다^000000", "^FF0000Return it^000000"), needtr("취소", "Cancel")) != 1)
+		goto L_Top;
+
+	.@done = callfunc("F_NEED_NBG_ReclaimDelete", .@i, .@amt, .@have);
+	callsub S_NBGR_Done, .@done, .@amt;
+	goto L_Top;
+
+//------------------------------------------------------------
+// 전체 회수 / getarg(0) 대상 목록 크기
+S_NBGR_All:
+	.@n = getarg(0);
+	callfunc "F_NEED_NBG_ReclaimScan";
+	.@total = 0;
+	for (.@i = 0; .@i < .@n; ++.@i) {
+		.@snap[.@i] = @nbgr_ok[.@i];
+		.@total += .@snap[.@i];
+	}
+	clear;
+	mes needtr("^00AAFF[전체 회수 확인]^000000", "^00AAFF[Return All - Final Check]^000000");
+	mes "";
+	for (.@i = 0; .@i < .@n; ++.@i) {
+		if (.@snap[.@i])
+			mes "^0055FF" + getitemname(@nbgr_id[.@i]) + "^000000 x" + .@snap[.@i];
+	}
+	mes "";
+	mes needtr("총 ^FF0000", "Total ^FF0000") + .@total + needtr("개^000000가 영구 삭제됩니다.", "^000000 pieces will be deleted permanently.");
+	mes needtr("^FF0000복구 · 보상 · 환급은 없습니다.^000000", "^FF0000There is no restore, reward or refund.^000000");
+	mes needtr("^777777착용 중이거나 부가 옵션이 있는 장비는 남습니다.^000000", "^777777Worn gear and gear with extras are kept.^000000");
+	mes needtr("계속하시겠습니까?", "Do you want to continue?");
+	next;
+	if (select(needtr("^FF0000전체 회수한다^000000", "^FF0000Return all of it^000000"), needtr("취소", "Cancel")) != 1)
+		return;
+
+	// 동의 직후 다시 읽어, 확인 화면과 하나라도 다르면 아무것도 삭제하지 않는다.
+	callfunc "F_NEED_NBG_ReclaimScan";
+	for (.@i = 0; .@i < .@n; ++.@i) {
+		if (@nbgr_ok[.@i] != .@snap[.@i]) {
+			callsub S_NBGR_Done, 0, .@total;
+			return;
+		}
+	}
+	.@done = 0;
+	for (.@i = 0; .@i < .@n; ++.@i) {
+		if (.@snap[.@i])
+			.@done += callfunc("F_NEED_NBG_ReclaimDelete", .@i, .@snap[.@i], .@snap[.@i]);
+	}
+	callsub S_NBGR_Done, .@done, .@total;
+	return;
+
+//------------------------------------------------------------
+// 결과 / getarg(0) 삭제 수량 / getarg(1) 요청 수량
+S_NBGR_Done:
+	clear;
+	mes needtr("^00AAFF[전장 뉴비 장비 회수]^000000", "^00AAFF[Return Newbie Battleground Gear]^000000");
+	mes "";
+	if (getarg(0) == getarg(1) && getarg(0) > 0)
+		mes needtr("^00AA00선택한 전장 뉴비 장비의 회수가 완료되었습니다.^000000", "^00AA00The selected Newbie Battleground Gear has been returned.^000000");
+	else if (getarg(0) == 0) {
+		mes needtr("^FF0000인벤토리 상태가 바뀌어 아무것도 회수하지 않았습니다.^000000", "^FF0000Your inventory changed, so nothing was returned.^000000");
+		mes needtr("다시 시도해 주세요.", "Please try again.");
+	}
+	else {
+		mes needtr("^FF0000일부만 회수되었습니다.^000000 ", "^FF0000Only part was returned.^000000 ") + getarg(0) + " / " + getarg(1);
+		mes needtr("남은 장비를 확인한 뒤 다시 시도해 주세요.", "Check what is left and try again.");
+	}
+	next;
+	return;
+}

@@ -752,6 +752,8 @@ L_MainDraw:
 			+ ((BaseLevel >= 120) ? needtr("^00AAFF성장 학습하기^000000","^00AAFFGrowth Study^000000") : "") + ":"
 			+ ((BaseLevel >= 175 && JobLevel >= 60) ? needtr("^FF9900175 이후 콘텐츠 안내^000000","^FF9900Content After 175^000000") : "") + ":"
 			+ ((BaseLevel >= 175 && JobLevel >= 60) ? needtr("^FF9900초보자 전장 장비^000000","^FF9900Newbie Battleground Gear^000000") : "") + ":"
+			// 2026-11-13 : 전장 뉴비 장비를 가지고 있을 때만 회수 메뉴를 보여준다.
+			+ ((callfunc("F_NEED_NBG_HasGear")) ? needtr("전장 뉴비 장비 회수","Return Newbie Battleground Gear") : "") + ":"
 			+ needtr("^00AAFF초보존 졸업^000000:","^00AAFFNewbie Zone Graduation^000000:")
 			+ needtr("7일 초보자 지원:","7-Day Beginner Support:")
 			+ needtr("초보자 도움말:","Beginner Help:")
@@ -764,10 +766,11 @@ L_MainDraw:
 		case 4: goto L_Study;
 		case 5: goto L_After175;
 		case 6: goto L_NewbieBGGear;
-		case 7: goto L_Lasagna;
-		case 8: goto L_Supply;
-		case 9: goto L_Help;
-		case 10: goto L_Wiki;
+		case 7: goto L_NewbieBGReclaim;
+		case 8: goto L_Lasagna;
+		case 9: goto L_Supply;
+		case 10: goto L_Help;
+		case 11: goto L_Wiki;
 		default: close;
 		}
 	}
@@ -2126,6 +2129,11 @@ L_NewbieBGGear:
 	// NEED 3차: 초보자 전장 장비 (900125~900155)
 	// 기존 175 보상 수령 여부와 무관하게 진입할 수 있다.
 	callfunc "F_NEED_NBG_Menu";
+	goto L_Main;
+
+L_NewbieBGReclaim:
+	// 2026-11-13 : 전장 뉴비 장비 회수 (영구 삭제, 보상 없음, 지급 변수 무변경)
+	callfunc "F_NEED_NBG_Reclaim";
 	goto L_Main;
 
 L_Lasagna:
