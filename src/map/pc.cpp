@@ -3,6 +3,8 @@
 
 #include "pc.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -7255,6 +7257,39 @@ bool pc_steal_item(map_session_data *sd,block_list *bl, uint16 skill_lv)
 	return true;
 }
 
+static void pc_clear_bg_exit_debuffs(map_session_data& sd, const map_data* destination)
+{
+	if (!sd.state.changemap || !sd.mapindex || sd.m < 0 || map_getmapflag(sd.m, MF_BATTLEGROUND) <= 0 ||
+		(destination != nullptr && destination->getMapFlag(MF_BATTLEGROUND)))
+		return;
+
+	// Some combat ailments are not marked Debuff because they use different dispel rules.
+	static constexpr std::array unflagged_debuffs = {
+		SC_STASIS, SC_HARMONIZE, SC_WHITEIMPRISON, SC_VOICEOFSIREN, SC_GLOOMYDAY, SC_MELODYOFSINK,
+		SC_SITDOWN_FORCE, SC_TEARGAS, SC_TEARGAS_SOB, SC_MELON_BOMB, SC_BANANA_BOMB, SC_BANANA_BOMB_SITDOWN,
+		SC__ENERVATION, SC__GROOMY, SC__IGNORANCE, SC__LAZINESS, SC__UNLUCKY, SC__WEAKNESS, SC__MANHOLE,
+		SC_ASH, SC_PARALYSIS, SC_ILLUSIONDOPING, SC_C_MARKER, SC_SV_ROOTTWIST, SC_BITESCAR, SC_SOULCURSE,
+	};
+	for (const auto& [id, entry] : status_db) {
+		const auto type = static_cast<sc_type>(id);
+		if (!sd.sc.hasSCE(type) || entry->flag[SCF_NOFORCEDEND])
+			continue;
+
+		// Fury and Asura Strike's recovery lock are self-applied skill states.
+		if (type == SC_EXPLOSIONSPIRITS || type == SC_EXTREMITYFIST)
+			continue;
+
+		if ((type >= SC_COMMON_MIN && type <= SC_COMMON_MAX) || entry->flag[SCF_DEBUFF] ||
+			std::find(unflagged_debuffs.begin(), unflagged_debuffs.end(), type) != unflagged_debuffs.end()) {
+			// Each call releases one of up to three Spider Web groups.
+			const int32 attempts = type == SC_SPIDERWEB ? 3 : 1;
+			for (int32 i = 0; i < attempts && sd.sc.hasSCE(type); ++i)
+				status_change_end(&sd, type);
+		}
+	}
+	pc_bonus_script_clear(&sd, BSF_REM_DEBUFF);
+}
+
 /*==========================================
  * Set's a player position.
  * @param sd
@@ -7408,6 +7443,8 @@ enum e_setpos pc_setpos(map_session_data* sd, uint16 mapindex, int32 x, int32 y,
 		if (sd->bg_id) // Switching map servers, remove from bg
 			bg_team_leave(sd, false, true);
 
+		pc_clear_bg_exit_debuffs(*sd, nullptr);
+
 		if (sd->state.vending) // Stop vending
 			vending_closevending(sd);
 		if (sd->state.buyingstore) // Stop buyingstore
@@ -7466,6 +7503,7 @@ enum e_setpos pc_setpos(map_session_data* sd, uint16 mapindex, int32 x, int32 y,
 		buyingstore_close(sd);
 	}
 
+	pc_clear_bg_exit_debuffs(*sd, mapdata);
 	if (sd->state.changemap) {
 		sd->need_bg_root_twist_repeat_until = 0;
 		if (sc != nullptr && sc->hasSCE(SC_SV_ROOTTWIST) &&
