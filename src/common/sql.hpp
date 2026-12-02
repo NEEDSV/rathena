@@ -104,6 +104,9 @@ int32 Sql_GetColumnNames(Sql* self, const char* table, char* out_buf, size_t buf
 /// @return SQL_SUCCESS or SQL_ERROR
 int32 Sql_SetEncoding(Sql* self, const char* encoding);
 
+/// Configure a dedicated transaction handle before connecting.
+bool Sql_ConfigureTransaction(Sql* self, uint32 seconds);
+
 
 
 /// Pings the connection.

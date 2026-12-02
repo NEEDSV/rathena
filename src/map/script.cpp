@@ -65,6 +65,7 @@
 #include "need_fishing.hpp"
 #include "need_jf_pattern.hpp"
 #include "need_storage_shop.hpp"
+#include "need_vicious_mind.hpp"
 #include "need_summer_reward_log.hpp"
 #include "npc.hpp"
 #include "party.hpp"
@@ -3744,6 +3745,8 @@ void script_free_state(struct script_state* st)
 {
 	if (idb_exists(st_db, st->id)) {
 		map_session_data *sd = st->rid ? map_id2sd(st->rid) : nullptr;
+		if (sd && sd->vicious_mind_reroll)
+			need_vicious_mind_clear_session(st, *sd);
 
 		if (st->bk_st) // backup was not restored
 			ShowDebug("script_free_state: Previous script state lost (rid=%d, oid=%d, state=%d, bk_npcid=%d).\n", st->bk_st->rid, st->bk_st->oid, st->bk_st->state, st->bk_npcid);

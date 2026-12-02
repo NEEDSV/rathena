@@ -246,6 +246,7 @@ struct online_char_data {
 	int32 waiting_disconnect;
 	int16 server; // -2: unknown server, -1: not connected, 0+: id of server
 	bool pincode_success;
+	uint32 vicious_mind_zeny_dirty_char_id = 0;
 
 public: 
 	online_char_data( uint32 account_id );

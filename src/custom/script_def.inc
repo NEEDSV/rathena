@@ -78,3 +78,8 @@ BUILDIN_DEF(storageshopunlocked, "i"),
 BUILDIN_DEF(storageshopprepare, "?"),
 BUILDIN_DEF(need_laphine_combine, "iii*"),
 BUILDIN_DEF(need_laphine_accepts, "ii"),
+
+BUILDIN_DEF(need_vicious_mind_list,"i"),
+BUILDIN_DEF(need_vicious_mind_select,"ii"),
+BUILDIN_DEF(need_vicious_mind_begin,"ii"),
+BUILDIN_DEF(need_vicious_mind_finish,""),

@@ -51,6 +51,7 @@
 #include "need_enchant.hpp"
 #include "need_chat_translate.hpp"
 #include "npc.hpp"
+#include "need_vicious_mind.hpp"
 #include "party.hpp"
 #include "pc.hpp"
 #include "pc_groups.hpp"
@@ -14043,6 +14044,9 @@ void clif_parse_NpcSelectMenu(int32 fd,map_session_data *sd){
 	uint8 select = RFIFOB(fd,info->pos[1]);
 
 	if (vending_currency_selection(*sd, npc_id, select) || npc_id == sd->id)
+		return;
+
+	if (need_vicious_mind_waiting_for_save(*sd, npc_id))
 		return;
 
 #ifdef SECURE_NPCTIMEOUT
