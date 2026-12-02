@@ -25,6 +25,10 @@
 // 2026-10-08 : 10곳 모두 최소 보상 5개. 이후 클리어 시간별 차등 예정.
 //============================================================
 
+function	script	F_NEED_MD_BonusDay	{
+	return atoi(gettimestr("%Y%m%d", 9, gettimetick(2) - 14400)); // Daily reset at 04:00 server time.
+}
+
 function	script	F_NEED_MD_ClearBonus	{
 	.@key$ = getarg(0);
 	.@map$ = getarg(1);
@@ -53,7 +57,7 @@ function	script	F_NEED_MD_ClearBonus	{
 	.@item = getvariableofnpc(.ItemId, .@cfg$);
 	.@limit = getvariableofnpc(.IpLimit, .@cfg$);
 	.@inst = instance_id();
-	.@day = atoi(gettimestr("%Y%m%d", 9, gettimetick(2) - 14400));	// 04:00 기준 날짜
+	.@day = callfunc("F_NEED_MD_BonusDay");
 	.@ekey$ = escape_sql(.@key$);
 
 	.@orig = playerattached();
@@ -125,34 +129,131 @@ function	script	F_NEED_MD_ClearBonus	{
 -	script	NEED_MD_ClearBonus	-1,{
 	end;
 
+OnStatus:
+	dispbottom needtr("[새 인스턴스 생성 대기 중]", "[New runs on cooldown]"), 0xFFCC00;
+	.@on_cooldown = 0;
+	for (.@i = 0; .@i < .DungeonCount; ++.@i) {
+		if (!callsub(S_IsOnCooldown, .CooldownQuests[.@i]))
+			continue;
+		dispbottom needtr(.NamesKr$[.@i], .NamesEn$[.@i]);
+		.@on_cooldown++;
+	}
+	if (!.@on_cooldown)
+		dispbottom needtr("재입장 대기 중인 던전이 없습니다.", "No instances are on cooldown.");
+
+	if (!.Enabled) {
+		dispbottom needtr("클리어 보너스가 비활성화되어 있습니다.", "Clear bonuses are disabled.");
+		end;
+	}
+
+	dispbottom needtr("[오늘 남은 행운 금화 주머니 · IP 기준 · 04:00 초기화]",
+		"[Lucky Gold Coin Pouches left today / per IP / 04:00 reset]"), 0xFFCC00;
+	.@ip$ = getcharip();
+	if (!.SqlReady || .@ip$ == "") {
+		dispbottom needtr("남은 보상을 확인할 수 없습니다.", "Could not check remaining rewards.");
+		end;
+	}
+
+	.@rows = query_sql("SELECT `dkey`, `used` FROM `need_md_clear_bonus_ip` WHERE `day`="
+		+ callfunc("F_NEED_MD_BonusDay") + " AND `ip`='" + escape_sql(.@ip$) + "'", .@keys$, .@counts);
+	if (.@rows < 0) {
+		dispbottom needtr("남은 보상을 확인할 수 없습니다.", "Could not check remaining rewards.");
+		end;
+	}
+
+	for (.@i = 0; .@i < .@rows; ++.@i) {
+		.@index = inarray(.Keys$, .@keys$[.@i]);
+		if (.@index >= 0)
+			.@used[.@index] = .@counts[.@i];
+	}
+	for (.@i = 0; .@i < .DungeonCount; ++.@i) {
+		if (.Counts[.@i] <= 0)
+			continue;
+		.@left = .IpLimit - .@used[.@i];
+		if (.@left < 0)
+			.@left = 0;
+		dispbottom needtr(.NamesKr$[.@i], .NamesEn$[.@i]) + " - " + (.@left * .Counts[.@i])
+			+ needtr("개 (남은 보상 ", " pouches (")
+			+ .@left + " / " + .IpLimit + needtr("회)", " rewards left)");
+	}
+	end;
+
+S_IsOnCooldown:
+	.@quest = getarg(0);
+	.@state = checkquest(.@quest, PLAYTIME);
+
+	// Airship and Bios allow re-entry during the short window after first entry.
+	switch (.@quest) {
+	case 15050:
+		return .@state != 2 && checkquest(15051, PLAYTIME) == 2;
+	case 15005:
+		.@boss_window = checkquest(15008, PLAYTIME);
+		return (.@state == 0 || .@state == 1)
+			&& (checkquest(15007, PLAYTIME) == 2 || .@boss_window == 0 || .@boss_window == 1);
+	case 3135:
+		// Nidhogg also blocks a new run until the existing run's entry timer clears.
+		.@entry = checkquest(3136, PLAYTIME);
+		return .@state == 0 || .@state == 1 || (.@state == 2 && (.@entry == 0 || .@entry == 1));
+	case 9223:
+		// Bangungot starts its main cooldown after clearing the dungeon.
+		.@entry = checkquest(9224, PLAYTIME);
+		return .@state == 0 || .@state == 1 || (.@state == -1 && (.@entry == 0 || .@entry == 1));
+	default:
+		return .@state == 0 || .@state == 1;
+	}
+
+S_AddDungeon:
+	.@index = .DungeonCount;
+	.DungeonCount++;
+	.CooldownQuests[.@index] = getarg(0);
+	.NamesKr$[.@index] = getarg(1);
+	.NamesEn$[.@index] = getarg(2);
+	.Keys$[.@index] = getarg(3, "");
+	.Counts[.@index] = getarg(4, 0);
+	return;
+
 OnInit:
 	.Enabled = 1;
 	.ItemId = 399906;	// 행운 금화 주머니
 	.IpLimit = 3;		// 던전마다 IP당 하루 횟수
 
-	// 던전 키 / 지급 개수 (같은 위치끼리 짝)
-	setarray .Keys$[0],
-		"GEFFEN",		// 게펜 마법 대회
-		"CULVERT",		// 지하 배수로 (일반/상급 합산)
-		"JITTERBUG",	// 악몽의 지터벅
-		"AIRSHIP",		// 비공정 습격
-		"CHARLESTON",	// 위기의 찰스턴
-		"DEVILTOWER",	// 마신의 탑
-		"CENTRALLAB",	// 중앙 실험실
-		"HORROR",		// 호러 장난감 공장
-		"SARAH",		// 펜릴과 사라
-		"LASTROOM";		// 마지막 방
-	setarray .Counts[0],
-		5,	// GEFFEN
-		5,	// CULVERT
-		5,	// JITTERBUG
-		5,	// AIRSHIP
-		5,	// CHARLESTON
-		5,	// DEVILTOWER
-		5,	// CENTRALLAB
-		5,	// HORROR
-		5,	// SARAH
-		5;	// LASTROOM
+	// Keep cooldown quest IDs in sync with the instance's entrance script.
+	// For a clear bonus, also supply its reward key and pouches per clear.
+	.DungeonCount = 0;
+	callsub S_AddDungeon, 9316, "게펜 마법 대회", "Geffen Magic Tournament", "GEFFEN", 5;
+	callsub S_AddDungeon, 12254, "지하 배수로", "Culvert", "CULVERT", 5;
+	callsub S_AddDungeon, 13182, "악몽의 지터벅", "Nightmarish Jitterbug", "JITTERBUG", 5;
+	callsub S_AddDungeon, 15050, "비공정 습격", "Assault on the Airship", "AIRSHIP", 5;
+	callsub S_AddDungeon, 13185, "위기의 찰스턴", "Charleston in Distress", "CHARLESTON", 5;
+	callsub S_AddDungeon, 7577, "마신의 탑", "Devil's Tower", "DEVILTOWER", 5;
+	callsub S_AddDungeon, 12347, "중앙 실험실", "Central Laboratory", "CENTRALLAB", 5;
+	callsub S_AddDungeon, 12331, "호러 장난감 공장", "Horror Toy Factory", "HORROR", 5;
+	callsub S_AddDungeon, 9336, "펜릴과 사라", "Fenrir and Sarah", "SARAH", 5;
+	callsub S_AddDungeon, 11379, "마지막 방", "Last Room", "LASTROOM", 5;
+	callsub S_AddDungeon, 12070, "엔들리스 타워", "Endless Tower";
+	callsub S_AddDungeon, 3040, "바포메트 봉인 신전", "Sealed Catacomb";
+	callsub S_AddDungeon, 3135, "니드호그의 둥지", "Nidhoggur's Nest";
+	callsub S_AddDungeon, 12278, "버코너워 호수", "Bakonawa Lake";
+	callsub S_AddDungeon, 9223, "벙웅곳 병원 2층", "Bangungot Hospital 2F";
+	callsub S_AddDungeon, 4229, "부여워 동굴", "Buwaya Cave";
+	callsub S_AddDungeon, 12317, "옛 글래스트헤임", "Old Glast Heim";
+	callsub S_AddDungeon, 12334, "옛 글래스트헤임(상급)", "Old Glast Heim (Hard)";
+	callsub S_AddDungeon, 5112, "보르세브 연구실", "Wolfchev's Laboratory";
+	callsub S_AddDungeon, 15002, "사라의 기억", "Sara's Memories";
+	callsub S_AddDungeon, 12325, "페이스웜의 둥지", "Faceworm's Nest";
+	callsub S_AddDungeon, 1261, "망령의 왕궁", "Ghost Palace";
+	callsub S_AddDungeon, 4197, "문어 동굴", "Octopus Cave";
+	callsub S_AddDungeon, 9319, "모르스의 동굴", "Morse's Cave";
+	callsub S_AddDungeon, 15005, "비오스의 섬", "Isle of Bios";
+	callsub S_AddDungeon, 7598, "마신전", "Temple of the Demon God";
+	callsub S_AddDungeon, 12365, "무한의 공간", "Infinite Space";
+	callsub S_AddDungeon, 7706, "의식의 방 (반복)", "Room of Consciousness (Repeat)";
+	callsub S_AddDungeon, 9419, "공중요새 침공", "Sky Fortress Invasion";
+	callsub S_AddDungeon, 12375, "하트헌터 기지 외곽 (반복)", "Heart Hunter War Base (Repeat)";
+	callsub S_AddDungeon, 7743, "베르너 연구소 중추실 (반복)", "Werner Laboratory Central Room (Repeat)";
+
+	bindatcmd "instance", strnpcinfo(3) + "::OnStatus", 0, 99;
+	bindatcmd "인던", strnpcinfo(3) + "::OnStatus", 0, 99;
 
 	.SqlReady = 0;
 	query_sql("CREATE TABLE IF NOT EXISTS `need_md_clear_bonus_ip` ("
