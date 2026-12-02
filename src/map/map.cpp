@@ -53,6 +53,7 @@
 #include "need_fishing.hpp"
 #include "need_jf_pattern.hpp"
 #include "need_storage_shop.hpp"
+#include "need_vicious_mind.hpp"
 #include "need_summer_attendance.hpp"
 #include "need_summer_fishing_reward.hpp"
 #include "need_summer_hunt.hpp"
@@ -4446,6 +4447,16 @@ int32 inter_config_read(const char *cfgName)
 	fclose(fp);
 
 	return 0;
+}
+
+Sql* map_vicious_mind_sql() {
+	Sql* sql = Sql_Malloc();
+	if (Sql_ConfigureTransaction(sql, 3) &&
+		Sql_Connect(sql, map_server_id.c_str(), map_server_pw.c_str(), map_server_ip.c_str(),
+			map_server_port, map_server_db.c_str()) == SQL_SUCCESS)
+		return sql;
+	Sql_Free(sql);
+	return nullptr;
 }
 
 /*=======================================

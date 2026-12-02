@@ -32,6 +32,7 @@
 #include "need_daily_quest.hpp"
 #include "npc.hpp"
 #include "pc.hpp"
+#include "need_vicious_mind.hpp"
 #include "pc_groups.hpp"
 #include "pet.hpp"
 #include "rune.hpp"
@@ -52,6 +53,7 @@ static const int32 packet_len_table[0x3d] = { // U - used, F - free
 	 2,10, 2,-1,-1,-1, 2, 7,	// 2b18-2b1f: U->2b18, U->2b19, U->2b1a, U->2b1b, U->2b1c, U->2b1d, U->2b1e, U->2b1f
 	-1,10, 8, 2, 2,14,19,19,	// 2b20-2b27: U->2b20, U->2b21, U->2b22, U->2b23, U->2b24, U->2b25, U->2b26, U->2b27
 	-1, 0, 6,15, 0, 6,-1,-1,	// 2b28-2b2f: U->2b28, F->2b29, U->2b2a, U->2b2b, F->2b2c, U->2b2d, U->2b2e, U->2b2f
+	 0,58,                     // 2b30 barrier request, 2b31 barrier acknowledgement
  };
 
 //Used Packets:
@@ -268,6 +270,18 @@ int32 chrif_isconnected(void) {
 	return (session_isValid(char_fd) && chrif_state == 2);
 }
 
+bool chrif_vicious_mind_barrier(const map_session_data& sd, uint32 serial) {
+	if (!chrif_isconnected())
+		return false;
+	WFIFOHEAD(char_fd, 14);
+	WFIFOW(char_fd, 0) = 0x2b30;
+	WFIFOL(char_fd, 2) = sd.status.account_id;
+	WFIFOL(char_fd, 6) = sd.status.char_id;
+	WFIFOL(char_fd, 10) = serial;
+	WFIFOSET(char_fd, 14);
+	return true;
+}
+
 /**
  * Saves character data.
  * @param sd: Player data
@@ -283,6 +297,15 @@ int32 chrif_save(map_session_data *sd, int32 flag) {
 	uint16 mmo_charstatus_len = 0;
 
 	nullpo_retr(-1, sd);
+	if (sd->vicious_mind_reload_required) {
+		if (flag & CSAVE_QUITTING) {
+			needwiki_session_end(sd);
+			need_daily_quest_session_end(sd);
+			chrif_char_offline(sd);
+		}
+		return -1;
+	}
+	need_vicious_mind_before_save(*sd);
 	if (flag & CSAVE_QUITTING) {
 		needwiki_session_end(sd);
 		need_daily_quest_session_end(sd);
@@ -1822,6 +1845,7 @@ int32 chrif_parse(int32 fd) {
 			case 0x2b27: chrif_authfail(fd); break;
 			case 0x2b2b: chrif_parse_ack_vipActive(fd); break;
 			case 0x2b2f: chrif_bsdata_received(fd); break;
+			case 0x2b31: need_vicious_mind_barrier_ack(RFIFOL(fd, 2), RFIFOL(fd, 6), RFIFOL(fd, 10), RFIFOQ(fd, 14), RFIFOCP(fd, 22)); break;
 			default:
 				ShowError("chrif_parse : unknown packet (session #%d): 0x%x. Disconnecting.\n", fd, cmd);
 				set_eof(fd);

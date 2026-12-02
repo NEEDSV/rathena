@@ -501,6 +501,8 @@ struct need_tcp_diag_state {
 	uint64 query_timeout_episodes = 0;
 };
 
+struct s_need_vicious_mind_session;
+
 class map_session_data : public block_list {
 public:
 	struct unit_data ud;
@@ -635,6 +637,8 @@ public:
 	// Item Storages
 	struct s_storage storage, premiumStorage;
 	struct s_storage inventory;
+	std::shared_ptr<s_need_vicious_mind_session> vicious_mind_reroll;
+	bool vicious_mind_reload_required = false;
 	struct s_storage cart;
 
 	struct item_data* inventory_data[MAX_INVENTORY]; // direct pointers to itemdb entries (faster than doing item_id lookups)

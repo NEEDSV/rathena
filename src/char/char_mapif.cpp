@@ -9,6 +9,7 @@
 
 #include <common/malloc.hpp>
 #include <common/need_lang.hpp>	// NEED Phase 0.2
+#include <common/need_vicious_mind_persistence.hpp>
 #include <common/showmsg.hpp>
 #include <common/socket.hpp>
 #include <common/sql.hpp>
@@ -399,9 +400,52 @@ int32 chmapif_parse_regmapuser(int32 fd, int32 id){
 	return 1;
 }
 
+// The map session uses this ordered reply to rule out earlier in-flight saves.
+static int32 chmapif_vicious_mind_barrier(int32 fd, int32 id) {
+	if (RFIFOREST(fd) < 14)
+		return 0;
+
+	const uint32 aid = RFIFOL(fd, 2), cid = RFIFOL(fd, 6), serial = RFIFOL(fd, 10);
+	const auto online = util::umap_find(char_get_onlinedb(), aid);
+	const auto cached = util::umap_find(char_get_chardb(), cid);
+	uint64 receipt = 0;
+	char token[37] = {};
+
+	if (online && online->char_id == cid && online->server == id && cached &&
+		cached->account_id == aid &&
+		need_vicious_mind_table(schema_config.char_db) && need_vicious_mind_table(schema_config.inventory_db) &&
+		Sql_Query(sql_handle, "INSERT INTO `need_vicious_mind_reroll` "
+			"(`token`,`account_id`,`char_id`,`char_table`,`inventory_table`) VALUES (UUID(),%u,%u,'%s','%s')",
+			aid, cid, schema_config.char_db, schema_config.inventory_db) == SQL_SUCCESS) {
+		receipt = Sql_LastInsertId(sql_handle);
+		char* value = nullptr;
+		if (Sql_Query(sql_handle, "SELECT `token` FROM `need_vicious_mind_reroll` WHERE `id`=%" PRIu64, receipt) == SQL_SUCCESS &&
+			Sql_NextRow(sql_handle) == SQL_SUCCESS &&
+			Sql_GetData(sql_handle, 0, &value, nullptr) == SQL_SUCCESS && value && strlen(value) == 36)
+			memcpy(token, value, 36);
+		else
+			receipt = 0;
+		Sql_FreeResult(sql_handle);
+		// The next ordinary save must write Zeny even if it happens to equal
+		// the value currently cached here.
+		if (receipt)
+			online->vicious_mind_zeny_dirty_char_id = cid;
+	}
+
+	WFIFOHEAD(fd, 58);
+	WFIFOW(fd, 0) = 0x2b31;
+	WFIFOL(fd, 2) = aid;
+	WFIFOL(fd, 6) = cid;
+	WFIFOL(fd, 10) = serial;
+	WFIFOQ(fd, 14) = receipt;
+	memcpy(WFIFOP(fd, 22), token, 36);
+	WFIFOSET(fd, 58);
+	RFIFOSKIP(fd, 14);
+	return 1;
+}
+
 /**
- * Map-serv request to save mmo_char_status in sql
- * Receive character data from map-server for saving
+ * Map-serv request to save mmo_char_status in sql.
  * @param fd: which fd to parse from
  * @param id: which map_serv id
  * @return : 0 not enough data received, 1 success
@@ -1463,6 +1507,7 @@ int32 chmapif_parse(int32 fd){
 			//case 0x2b2c: /*free*/; break;
 			case 0x2b2d: next=chmapif_bonus_script_get(fd); break; //Load data
 			case 0x2b2e: next=chmapif_bonus_script_save(fd); break;//Save data
+			case 0x2b30: next=chmapif_vicious_mind_barrier(fd,id); break;
 			default:
 			{
 					// inter server - packet

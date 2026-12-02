@@ -181,6 +181,15 @@ int32 Sql_Ping(Sql* self)
 	return SQL_ERROR;
 }
 
+bool Sql_ConfigureTransaction(Sql* self, uint32 seconds) {
+	my_bool reconnect = 0;
+	return self &&
+		mysql_options(&self->handle, MYSQL_OPT_RECONNECT, &reconnect) == 0 &&
+		mysql_options(&self->handle, MYSQL_OPT_CONNECT_TIMEOUT, &seconds) == 0 &&
+		mysql_options(&self->handle, MYSQL_OPT_READ_TIMEOUT, &seconds) == 0 &&
+		mysql_options(&self->handle, MYSQL_OPT_WRITE_TIMEOUT, &seconds) == 0;
+}
+
 
 
 /// Wrapper function for Sql_Ping.

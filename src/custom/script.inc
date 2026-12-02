@@ -1401,3 +1401,31 @@ BUILDIN_FUNC(need_laphine_accepts)
 	script_pushint(st, need_laphine_synthesis_accepts(*sd, static_cast<t_itemid>(script_getnum(st, 2)), static_cast<int16>(script_getnum(st, 3))));
 	return SCRIPT_CMD_SUCCESS;
 }
+
+BUILDIN_FUNC(need_vicious_mind_list)
+{
+	map_session_data* sd = nullptr;
+	script_pushint(st, script_rid2sd(sd) ? need_vicious_mind_list(st, *sd, script_getnum(st, 2) != 0) : -1);
+	return SCRIPT_CMD_SUCCESS;
+}
+
+BUILDIN_FUNC(need_vicious_mind_select)
+{
+	map_session_data* sd = nullptr;
+	script_pushint(st, script_rid2sd(sd) ? need_vicious_mind_select(st, *sd, script_getnum(st, 2), script_getnum(st, 3) != 0) : -1);
+	return SCRIPT_CMD_SUCCESS;
+}
+
+BUILDIN_FUNC(need_vicious_mind_begin)
+{
+	map_session_data* sd = nullptr;
+	script_pushint(st, script_rid2sd(sd) ? need_vicious_mind_begin(st, *sd, script_getnum(st, 2), script_getnum(st, 3)) : -1);
+	return SCRIPT_CMD_SUCCESS;
+}
+
+BUILDIN_FUNC(need_vicious_mind_finish)
+{
+	map_session_data* sd = nullptr;
+	script_pushint(st, script_rid2sd(sd) ? need_vicious_mind_finish(st, *sd) : -1);
+	return SCRIPT_CMD_SUCCESS;
+}
