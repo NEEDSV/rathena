@@ -13084,7 +13084,8 @@ static void pc_deleteautobonus( std::vector<std::shared_ptr<s_autobonus>>& bonus
 	while( it != bonus.end() ){
 		std::shared_ptr<s_autobonus> b = *it;
 
-		if( ( b->pos & position ) != b->pos ){
+		// A combo loses its autobonus when any participating slot is unequipped.
+		if( ( b->pos & position ) == 0 ){
 			it++;
 			continue;
 		}
