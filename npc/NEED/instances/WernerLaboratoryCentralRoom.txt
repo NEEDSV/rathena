@@ -155,13 +155,20 @@ L_NEED_Daily:
 			mes needtr("우리 둘 다 이럴 시간 없다는 거 알잖아요?","We both know that we don't have time for this, don't we?");
 			close;
 		}
+		// NEED: 최초 클리어 이후에는 반복용 중추실을 간소화 진행으로 시작할 수 있습니다.
+		.@simple = callfunc("F_NEED_EP162_MDChooseMode", 2);
+		.@instance_id = instance_create("베르너 연구소 중추실");
+		if (.@instance_id > 0)
+			setinstancevar('need_md_simple_selected, .@simple, .@instance_id);
+		else if (instance_live_info(ILI_NAME, instance_id(IM_PARTY)) != "베르너 연구소 중추실") {
+			mes needtr("[신병]","[Rookie]");
+			mes needtr("중추실을 열지 못했어요.", "I couldn't open the central room.");
+			close;
+		}
 		mes needtr("[신병]","[Rookie]");
 		mes needtr("와! 바로 이거예요! 역시 저는 뭐든 빨리 배운다니까요!","Wow! This is it! I always learn things quickly!");
 		mes needtr("자, 이제 들어가세요!","Well, please go in now!");
 		cloakoffnpc( "Central_room#evt_gate01", getcharid(0) );
-		// NEED: 최초 클리어 이후에는 반복용 중추실을 간소화 진행으로 시작할 수 있습니다.
-		@NEED_MD_WERNER_SIMPLE = callfunc("F_NEED_EP162_MDChooseMode", 2);
-		instance_create("베르너 연구소 중추실");
 		close;
 	case 2:
 		mes needtr("[신병]","[Rookie]");
@@ -240,7 +247,7 @@ OnTouch:
 		end;
 	disablenpc instance_npcname("#sl_evt01");
 	// NEED: 간소화 진행 여부 (반복용 중추실 + 파티장의 선택 + 클리어 기록)
-	'need_md_simple = (instance_live_info(ILI_NAME) == "베르너 연구소 중추실" && @NEED_MD_WERNER_SIMPLE && #NEED_MD_WERNER_CLEAR && callfunc("F_NEED_EP162_PartyAllClear", 2)) ? 1 : 0;	// NEED: 켜는 시점에 파티 전원 클리어 재확인
+	'need_md_simple = (instance_live_info(ILI_NAME) == "베르너 연구소 중추실" && 'need_md_simple_selected && #NEED_MD_WERNER_CLEAR && callfunc("F_NEED_EP162_PartyAllClear", 2)) ? 1 : 0;	// NEED: 켜는 시점에 파티 전원 클리어 재확인
 	if (instance_live_info(ILI_NAME) == "베르너 연구소 중추실 [스토리]")	// terra_gloria_main == 21
 		enablenpc instance_npcname("Eisen Werner#werner01");
 	else {

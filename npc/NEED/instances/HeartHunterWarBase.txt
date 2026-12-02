@@ -254,13 +254,15 @@ ein_fild04,281,337,3	script	줄리안#ep16.2::Julian#ep16.2	4_M_REBELLION2,{
 		if (select(needtr("기지 점령 작전 (스토리)","Base occupation (story)"), needtr("기지 방어 훈련 (반복)","Base defense training (repeat)")) == 2)
 			.@story = 0;
 	}
-	@NEED_MD_HHWB_SIMPLE = 0;
 	if (!.@story)
-		@NEED_MD_HHWB_SIMPLE = callfunc("F_NEED_EP162_MDChooseMode", 1);
-	if (.@story)
-		instance_create("하트헌터 기지 외곽 [스토리]");
-	else
-		instance_create("하트헌터 기지 외곽");
+		.@simple = callfunc("F_NEED_EP162_MDChooseMode", 1);
+	.@instance_id = instance_create(.@story ? "하트헌터 기지 외곽 [스토리]" : "하트헌터 기지 외곽");
+	if (.@instance_id < 1) {
+		mes needtr("[줄리안]","[Julian]");
+		mes needtr("작전을 준비하지 못했다.", "I couldn't prepare the operation.");
+		close;
+	}
+	setinstancevar('need_md_simple_selected, .@simple, .@instance_id);
 	mes needtr("[줄리안]","[Julian]");
 	mes needtr("곧 열릴 거다. 기지로 가는 문이 열리면 저쪽의 스트라이커 부대 지휘관에게 말을 걸고 시작해라.","It will open soon. Once the gate to the base is opened, talk to the Striker Unit Commander over there and start.");
 	close;
@@ -1317,14 +1319,17 @@ OnInstanceInit:
 	mes needtr("[줄리안]","[Julian]");
 	mes needtr("" + strcharinfo(0) + ", 여기는 처음인가?", "" + strcharinfo(0) + ", is this your first visit here?");
 	next;
-	// NEED: 간소화 진행은 파티장이 기지 외곽을 만들 때 선택합니다 (F_NEED_EP162_MDChooseMode).
-	'need_md_simple = (@NEED_MD_HHWB_SIMPLE && #NEED_MD_HHWB_CLEAR && callfunc("F_NEED_EP162_PartyAllClear", 1)) ? 1 : 0;	// NEED: 켜는 시점에 파티 전원 클리어 재확인
-	if ('need_md_simple)
+	if ('status_instance != 0 || !is_party_leader())
+		end;
+	// Apply the saved choice only if the party still meets the clear requirement.
+	.@simple = 'need_md_simple_selected && #NEED_MD_HHWB_CLEAR && callfunc("F_NEED_EP162_PartyAllClear", 1);
+	if (.@simple)
 		.@s = 2;
 	else
-	.@s = select( needtr("네, 처음이에요.","Yes, it is."), needtr("아니요, 전에 와 본 적 있어요.","No, I've been here before.") );
-	if ('status_instance != 0)
+		.@s = select( needtr("네, 처음이에요.","Yes, it is."), needtr("아니요, 전에 와 본 적 있어요.","No, I've been here before.") );
+	if ('status_instance != 0 || !is_party_leader())
 		end;
+	'need_md_simple = .@simple;
 	'status_instance = 1;
 	if (.@s == 1)
 		donpcevent instance_npcname("Julian#4_1") + "::OnStart";

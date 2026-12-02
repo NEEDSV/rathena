@@ -282,14 +282,14 @@ moro_cav,41,73,4	script	수호자 니드호그#epeom01	4_F_NYDHOG,{
 				close3;
 		}
 
-		NEED_EOM_FAST_PENDING = .@fast_mode;
-
-		if (instance_create(.@md_name$) < 1) {
+		.@instance_id = instance_create(.@md_name$);
+		if (.@instance_id < 1) {
 			mes needtr("파티 이름: ", "Party Name: ") + getpartyname(.@party_id);
 			mes needtr("파티장: ", "Party Leader: ") + strcharinfo(0);
 			mes needtr("^0000ff마신전^000000 생성에 실패했습니다.", "Failed to create the ^0000ffTemple of the Demon God^000000.");
 			close;
 		}
+		setinstancevar('NEED_EOM_FAST, .@fast_mode, .@instance_id);
 		if (isbegin_quest(7596) == 1)
 			erasequest 7596;
 		mes needtr("[니드호그]", "[Nidhogg]");
@@ -447,8 +447,6 @@ OnMyMobDead:
 	monster 'map_eom$,0,0,"--ja--", .@mob_id,1, instance_npcname("#demon_god_variables") + "::OnMyMobDead";
 	end;
 OnInstanceInit:
-	'NEED_EOM_FAST = 0;
-	'NEED_EOM_MODE_SET = 0;
 	donpcevent instance_npcname("#demon_god_variables") + "::OnVariableReset";
 
 	'map_eom$ = instance_mapname("1@eom");
@@ -520,12 +518,6 @@ OnInstanceInit:
 		mes needtr("오늘 여러분을 맞이하게 되어 영광입니다.", "It's my honor to be your host today.");
 		close3;
 	}
-	if (!'NEED_EOM_MODE_SET) {
-		'NEED_EOM_MODE_SET = 1;
-		'NEED_EOM_FAST = (#NEED_MD_EOM_CLEAR && NEED_EOM_FAST_PENDING);
-		NEED_EOM_FAST_PENDING = 0;
-	}
-
 	.@ahat$ = instance_npcname("마신의 사도 아하트#ahat");
 	if ('NEED_EOM_FAST) {
 		mes needtr("[아하트]", "[Ahat]");

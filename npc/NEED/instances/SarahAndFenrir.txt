@@ -176,16 +176,15 @@ dali02,97,142,3	script	베른하르트 교수#a1	4_LGTSCIENCE,{
 				}
 			}
 
-			NEED_SF_FAST_PENDING = .@fast_mode;
 			.@instance_id = instance_create("Fenrir and Sarah");
 			if (.@instance_id < 0) {
-				NEED_SF_FAST_PENDING = 0;
 				mes needtr("[베른하르트 교수]", "[Professor Bernhard]");
 				mes needtr("차원 이동 장치를 가동하지 못했네.", "I could not get the Interdimensional Device running.");
 				mes needtr("잠시 후 다시 시도해 주게.", "Please try again in a moment.");
 				close;
 			}
 			mes needtr("[베른하르트 교수]", "[Professor Bernhard]");
+			setinstancevar('NEED_SF_FAST, .@fast_mode, .@instance_id);
 			if (.@fast_mode)
 				mes needtr("간소화 진행으로 차원 이동 장치를 열었네.", "I have opened the Interdimensional Device on the simplified run.");
 			else
@@ -249,15 +248,14 @@ dali02,97,142,3	script	베른하르트 교수#a1	4_LGTSCIENCE,{
 				}
 			}
 
-			NEED_SF_FAST_PENDING = .@fast_mode;
 			.@instance_id = instance_create("Fenrir and Sarah");
 			if (.@instance_id < 0) {
-				NEED_SF_FAST_PENDING = 0;
 				mes needtr("[베른하르트 교수]", "[Professor Bernhard]");
 				mes needtr("차원 이동 장치를 가동하지 못했네.", "I could not get the Interdimensional Device running.");
 				close;
 			}
 			mes needtr("[베른하르트 교수]", "[Professor Bernhard]");
+			setinstancevar('NEED_SF_FAST, .@fast_mode, .@instance_id);
 			if (.@fast_mode)
 				mes needtr("간소화 진행으로 차원 이동 장치를 열었네.", "I have opened the Interdimensional Device on the simplified run.");
 			else
@@ -686,15 +684,9 @@ OnTouch:
 	if ('NEED_SF_EVENT_LOCK)
 		end;
 
-	// 진행 방식은 인스턴스를 생성한 파티장이 최초 진입 시 확정합니다.
-	if (!'NEED_SF_MODE_SET) {
-		if (!is_party_leader()) {
-			dispbottom needtr("[펜릴과 사라] 파티장이 먼저 진입해 진행 방식을 확정해야 합니다.", "[Fenrir and Sarah] The party leader has to enter first and settle how the run will proceed.");
-			end;
-		}
-		'NEED_SF_MODE_SET = 1;
-		'NEED_SF_FAST = (#NEED_MD_SF_CLEAR && NEED_SF_FAST_PENDING);
-		NEED_SF_FAST_PENDING = 0;
+	if (!is_party_leader()) {
+		dispbottom needtr("[펜릴과 사라] 파티장이 먼저 들어와 탐사를 시작해야 합니다.", "[Fenrir and Sarah] The party leader needs to enter first and start the exploration.");
+		end;
 	}
 
 	'NEED_SF_EVENT_LOCK = 1;
@@ -2596,8 +2588,6 @@ OnSpawn:
 	end;
 
 OnInstanceInit:
-	'NEED_SF_FAST = 0;
-	'NEED_SF_MODE_SET = 0;
 	'NEED_SF_EVENT_LOCK = 0;
 	'NEED_SF_LEFT_ENTERED = 0;
 	'NEED_SF_LEFT_BATTLE = 0;

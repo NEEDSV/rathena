@@ -95,7 +95,10 @@ un_myst,163,38,5	script	마크::Mark	4_M_BLUEMAN,{
 			mes needtr("혼자서는 위험할 수 있으니 파티를 구성하는 편이 좋겠습니다.", "It may be dangerous alone so it might be better to form a party.");
 			close3;
 		}
-		if (is_party_leader() == true) {
+		if (is_party_leader() && instance_id(IM_PARTY) == 0)
+			.@string$ = needtr("문을 연다.", "Open door.");
+		switch( select( .@string$, needtr("입장한다.", "Go in."), needtr("그만둔다.", "Quit.") ) ) {
+		case 1:
 			if (#NEED_MD_LAST_ROOM_CLEAR) {
 				mes needtr("[마크]", "[Mark]");
 				mes needtr("마지막 방의 일반 진행을 이미 한 번 완료한 기록이 있습니다.", "You have a record of finishing the normal run of the Last Room once.");
@@ -107,28 +110,22 @@ un_myst,163,38,5	script	마크::Mark	4_M_BLUEMAN,{
 						mes needtr("[마크]", "[Mark]");
 						mes needtr("파티 내 온라인 구성원 중 마지막 방 최초 클리어를 완료하지 않은 계정이 있습니다.", "Some accounts among the party members online have not finished a first clear of the Last Room.");
 						mes needtr("이번 입장은 일반 진행으로 시작합니다.", "This entry starts on the normal run.");
-						@NEED_MD_LAST_ROOM_SIMPLE = 0;
 						next;
 					}
 					else
-						@NEED_MD_LAST_ROOM_SIMPLE = 1;
+						.@simple = 1;
 				}
-				else
-					@NEED_MD_LAST_ROOM_SIMPLE = 0;
 			}
-			else
-				@NEED_MD_LAST_ROOM_SIMPLE = 0;
-
-			.@string$ = needtr("문을 연다.", "Open door.");
-		}
-		switch( select( .@string$, needtr("입장한다.", "Go in."), needtr("그만둔다.", "Quit.") ) ) {
-		case 1:
-			if (instance_create("마지막 방") < 1) {
+			if (!is_party_leader(.@party_id))
+				close3;
+			.@instance_id = instance_create("마지막 방");
+			if (.@instance_id < 1) {
 				mes needtr("파티: ", "Party: ") + getpartyname( getcharid(1) ) + "";
 				mes needtr("파티장: ", "Leader: ") + getpartyleader( getcharid(1) ) + "";
 				mes needtr("^0000ff마지막 방^000000 - 생성에 실패했습니다.", "^0000ffLast room ^000000- Creation failed");
 				close3;
 			}
+			setinstancevar('need_md_simple, .@simple, .@instance_id);
 			mes needtr("[마크]", "[Mark]");
 			mes needtr("문을 열겠습니다.", "I'm opening the door.");
 			mes needtr("문이 완전히 열리면 안으로 들어가세요.", "Go in when the door is completely open.");
@@ -226,9 +223,7 @@ un_myst,163,38,5	script	마크::Mark	4_M_BLUEMAN,{
 			mes needtr("파티장과 이야기하고 싶어요.", "I wish to talk with the leader.");
 			close3;
 		}
-		if (@NEED_MD_LAST_ROOM_SIMPLE && #NEED_MD_LAST_ROOM_CLEAR) {
-			'need_md_simple = 1;
-			@NEED_MD_LAST_ROOM_SIMPLE = 0;
+		if ('need_md_simple) {
 			'protocole = 1;
 			disablenpc instance_npcname("#lrdoor1");
 			enablenpc instance_npcname("#lrdoor2");
@@ -237,7 +232,6 @@ un_myst,163,38,5	script	마크::Mark	4_M_BLUEMAN,{
 			mes needtr("초기 조사 대화를 생략하고 바로 1차 방어 프로토콜 구역으로 이동합니다.", "The initial survey dialogue is skipped and you move straight to the first defence protocol area.");
 			close3;
 		}
-		@NEED_MD_LAST_ROOM_SIMPLE = 0;
 		npctalklang "베리티 : 으윽... 갑자기 느낌이 좋지 않아요.", "Verity : Ugh... I suddenly have a bad feeling.";
 		next;
 		mes needtr("[베리티]", "[Verity]");
@@ -599,7 +593,7 @@ OnMyMobDead2:
 
 OnInstanceInit:
 	'map_name$ = instance_mapname("1@uns");
-	'protocole = 'need_md_simple = 0;
+	'protocole = 0;
 
 	// 1st step
 	disablenpc instance_npcname("#lrdoor3");

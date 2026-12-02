@@ -27786,7 +27786,7 @@ BUILDIN_FUNC(setinstancevar)
 
 	std::shared_ptr<s_instance_data> im = util::umap_find(instances, instance_id);
 
-	if (im->state != INSTANCE_BUSY) {
+	if (im == nullptr) {
 		ShowError("buildin_%s: Unknown instance ID %d.\n", command, instance_id);
 		script_pushnil(st);
 		st->state = END;

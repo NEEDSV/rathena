@@ -78,14 +78,13 @@ dali02,142,81,3	script	차원의 장치#air1	PORTAL,{
 	}
 	switch(.@s) {
 	case 1:
-		NEED_AIRSHIP_FAST_PENDING = 0;
 		if (#NEED_MD_AIRSHIP_CLEAR) {
 			mes needtr("[차원의 장치]", "[Dimensional Device]");
 			mes needtr("진행 방식을 선택해 주세요.", "Please choose how to run this.");
 			next;
 			switch (select(needtr("간소화 진행:일반 진행:취소", "Simplified run:Normal run:Cancel"))) {
 			case 1:
-				NEED_AIRSHIP_FAST_PENDING = 1;
+				.@fast_mode = 1;
 				break;
 			case 2:
 				break;
@@ -93,21 +92,20 @@ dali02,142,81,3	script	차원의 장치#air1	PORTAL,{
 				end;
 			}
 		}
-		if (instance_create(.@md_name$) < 0) {
-			NEED_AIRSHIP_FAST_PENDING = 0;
+		.@instance_id = instance_create(.@md_name$);
+		if (.@instance_id < 1) {
 			mes needtr("파티명: ", "Party name: ") + getpartyname( getcharid(1) );
 			mes needtr("캐릭터명: ", "Character name: ") + strcharinfo(0);
 			mes needtr("^0000ff비공정 습격^000000 인스턴스 생성에 실패했습니다.", "Failed to create the ^0000ffAirship Assault^000000 instance.");
 			close;
 		}
+		setinstancevar('need_airship_fast, .@fast_mode, .@instance_id);
 		mes needtr("^ff0000차원의 장치가 준비되었습니다.^000000", "^ff0000After dimension device has formed^000000");
 		mes needtr("^ff0000장치를 다시 클릭해 입장해 주세요.^000000", "^ff0000click to enter again.^000000");
 		close;
 	case 2:
 		switch( instance_enter(.@md_name$) ) {
 		case IE_OK:
-			// 간소화 선택값은 인스턴스 내부에서 최초 진행 시 확정합니다.
-			// 외부 NPC에서 인스턴스 변수(')를 설정하면 대상 인스턴스에 반영되지 않을 수 있습니다.
 			if (isbegin_quest(15050) == 0) {
 				setquest 15050;// Memorial Dungeon: Airship Assault
 				setquest 15051;// Memorial Dungeon: Airship Assault
@@ -174,16 +172,8 @@ dali02,142,81,3	script	차원의 장치#air1	PORTAL,{
 1@air1,214,66,5	duplicate(아이리스#air1)	케이아스#air1	4_M_CHAOS
 
 1@air1,217,67,3	script	펠록 선장#air1	4_M_REINDEER,{
-	// 차원의 장치에서 선택한 진행 방식을 인스턴스 내부 변수로 최초 1회 확정합니다.
-	if (!'need_airship_mode_set) {
-		'need_airship_mode_set = 1;
-		'need_airship_fast = (#NEED_MD_AIRSHIP_CLEAR && NEED_AIRSHIP_FAST_PENDING);
-		NEED_AIRSHIP_FAST_PENDING = 0;
-		if ('need_airship_fast)
-			dispbottom needtr("[비공정 습격] 간소화 진행이 적용되었습니다.", "[Airship Assault] The simplified run has been applied.");
-	}
-
 	if ('need_airship_fast && 'airship_status == 0) {
+		dispbottom needtr("[비공정 습격] 간소화 진행이 적용되었습니다.", "[Airship Assault] The simplified run has been applied.");
 		cutin "fly_felrock2",2;
 		mes needtr("[펠록 선장]", "[Captain Ferlock]");
 		mes needtr("적이 비공정을 습격했다!", "The enemy has raided the airship!");
@@ -1400,8 +1390,6 @@ OnTimer3400:
 
 OnInstanceInit:
 	'airship_status = 0;
-	'need_airship_fast = 0;
-	'need_airship_mode_set = 0;
 
 	'map_air1$ = instance_mapname("1@air1");
 	'map_air2$ = instance_mapname("1@air2");
