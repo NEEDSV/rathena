@@ -1329,6 +1329,10 @@ extern int32 db_use_sqldbs;
 #include <common/sql.hpp>
 
 extern Sql* mmysql_handle;
+#ifdef NEED_DONATION_FIXTURE_BUILD
+bool map_donation_fixture_enabled();
+Sql* map_open_donation_fixture_sql();
+#endif
 extern Sql* qsmysql_handle;
 extern Sql* logmysql_handle;
 #endif

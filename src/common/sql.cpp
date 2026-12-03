@@ -41,7 +41,7 @@ struct Sql
 
 
 /// Allocates and initializes a new Sql handle.
-Sql* Sql_Malloc(void)
+static Sql* Sql_Allocate(bool automatic_reconnect)
 {
 	Sql* self;
 
@@ -51,9 +51,28 @@ Sql* Sql_Malloc(void)
 	self->lengths = nullptr;
 	self->result = nullptr;
 	self->keepalive = INVALID_TIMER;
-	my_bool reconnect = 1;
-	mysql_options(&self->handle, MYSQL_OPT_RECONNECT, &reconnect);
+	my_bool reconnect = automatic_reconnect;
+	const int result = mysql_options(&self->handle, MYSQL_OPT_RECONNECT, &reconnect);
+	if( !automatic_reconnect ){
+		const unsigned int timeout = 2;
+		if( result || mysql_options(&self->handle, MYSQL_OPT_CONNECT_TIMEOUT, &timeout) ||
+			mysql_options(&self->handle, MYSQL_OPT_READ_TIMEOUT, &timeout) ||
+			mysql_options(&self->handle, MYSQL_OPT_WRITE_TIMEOUT, &timeout) ){
+			Sql_Free(self);
+			return nullptr;
+		}
+	}
 	return self;
+}
+
+Sql* Sql_Malloc(void)
+{
+	return Sql_Allocate(true);
+}
+
+Sql* Sql_MallocNoReconnect(void)
+{
+	return Sql_Allocate(false);
 }
 
 

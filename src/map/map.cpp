@@ -84,6 +84,29 @@ std::string map_server_ip = "127.0.0.1";
 std::string map_server_id = "ragnarok";
 std::string map_server_pw = "";
 std::string map_server_db = "ragnarok";
+
+#ifdef NEED_DONATION_FIXTURE_BUILD
+bool map_donation_fixture_enabled()
+{
+	const char* enable = std::getenv("NEED_DONATION_FIXTURE");
+	return enable && std::strcmp(enable, "1") == 0 &&
+		map_server_ip == "127.0.0.1" && map_server_db == "need_m4_fixture" &&
+		map_server_port == 48938;
+}
+
+Sql* map_open_donation_fixture_sql()
+{
+	if( !map_donation_fixture_enabled() )
+		return nullptr;
+	Sql* db = Sql_MallocNoReconnect();
+	if( db && SQL_SUCCESS != Sql_Connect(db, map_server_id.c_str(), map_server_pw.c_str(),
+		map_server_ip.c_str(), static_cast<uint16>(map_server_port), map_server_db.c_str()) ){
+		Sql_Free(db);
+		return nullptr;
+	}
+	return db;
+}
+#endif
 Sql* mmysql_handle;
 #ifdef NEED_DQ_TEST
 static const char* need_dq_selftest_out = nullptr;

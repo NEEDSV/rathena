@@ -18,6 +18,10 @@
 //	return 0;
 //}
 
+#ifdef NEED_DONATION_FIXTURE_BUILD
+#include "need_donation_fixture.inc"
+#endif
+
 BUILDIN_FUNC(need_register_equipment_build)
 {
 	map_session_data* sd = nullptr;

@@ -1,0 +1,83 @@
+// Optional, isolated fixture only. Leave out of the live NPC include list.
+prontera,153,150,4	script	Donation Egg Clerk#need_m4_donation	4_F_KAFRA1,{
+	mes needtr("[후원 보상 수령]", "[Donation Reward Claim]");
+	if (!need_donation_fixture_enabled() || !need_donation_fixture_refresh()) {
+		mes needtr("현재 수령을 확인할 수 없습니다.", "Claim service is unavailable.");
+		close;
+	}
+	.@a = getcharid(3);
+	.@count = query_sql("SELECT COALESCE(SUM(e.remaining),0) FROM need_donation_fixture.entitlements e JOIN need_donation_fixture.control ctl ON ctl.id=1 AND ctl.enabled=1 WHERE e.account_id="+.@a+" AND e.state='ready'", .@available);
+	if (.@count < 1) close;
+	mes needtr("수령 가능 수량: ", "Available to claim: ") + .@available;
+	mes needtr("같은 정책의 잔량을 합산합니다. 선택한 알의 1회 한도를 확인하세요.", "Balances under the same policy can combine. Check the limit for the selected egg.");
+	if (query_sql("SELECT id FROM need_donation_fixture.claims WHERE active_account="+.@a+" LIMIT 1", .@waiting) > 0)
+		mes needtr("저장 확인 중인 수령이 있습니다. 다시 지급되지 않습니다.", "A claim is awaiting verification. It will not be repeated.");
+	next;
+	switch (select(needtr("행운의 알 선택:최근 수령 내역:닫기", "Choose Lucky Egg:Recent claims:Close"))) {
+	case 2:
+		.@rows = query_sql("SELECT item_id,quantity,state FROM need_donation_fixture.claims WHERE account_id="+.@a+" ORDER BY id DESC LIMIT 6", .@history_id, .@history_amount, .@history_state$);
+		if (.@rows < 1) mes needtr("수령 내역이 없습니다.", "No claims yet.");
+		for (.@i = 0; .@i < .@rows; .@i++) {
+			if (.@history_state$[.@i] == "granted") .@state$ = needtr("저장 확인", "Saved");
+			else if (.@history_state$[.@i] == "rejected") .@state$ = needtr("수령 실패", "Rejected");
+			else .@state$ = needtr("결과 확인 중", "Verification pending");
+			mes getitemname(.@history_id[.@i]) + " x" + .@history_amount[.@i] + " · " + .@state$;
+		}
+		close;
+	case 3:
+		close;
+	}
+	if (.@waiting || .@available < 1) close;
+	.@page = 0;
+	while (true) {
+		.@rows = query_sql("SELECT item_id,MAX(max_qty) FROM (SELECT c.item_id,LEAST(c.max_per_claim,SUM(e.remaining)) AS max_qty FROM need_donation_fixture.entitlements e JOIN need_donation_fixture.choices c USING(policy) WHERE e.account_id="+.@a+" AND e.state='ready' AND e.remaining>0 GROUP BY c.item_id,e.policy,c.max_per_claim) options GROUP BY item_id ORDER BY item_id LIMIT 11 OFFSET "+(.@page * 10), .@ids, .@caps);
+		if (.@rows < 1) close;
+		.@shown = min(10, .@rows);
+		.@selection$ = "";
+		for (.@i = 0; .@i < .@shown; .@i++)
+			.@selection$ += replacestr(getitemname(.@ids[.@i]), ":", " ") + " (" + .@caps[.@i] + "):";
+		.@previous = 0;
+		.@following = 0;
+		.@menu = .@shown;
+		if (.@page > 0) {
+			.@previous = ++.@menu;
+			.@selection$ += needtr("이전 목록", "Previous options") + ":";
+		}
+		if (.@rows > .@shown) {
+			.@following = ++.@menu;
+			.@selection$ += needtr("다음 목록", "More options") + ":";
+		}
+		.@selected = select(.@selection$ + needtr("취소", "Cancel"));
+		if (.@selected == .@previous) {
+			.@page--;
+			continue;
+		}
+		if (.@selected == .@following) {
+			.@page++;
+			continue;
+		}
+		if (.@selected > .@shown) close;
+		.@i = .@selected - 1;
+		break;
+	}
+	mes needtr("수량을 입력하세요.", "Enter the quantity.") + " (1-" + .@caps[.@i] + ")";
+	input .@quantity, 1, .@caps[.@i];
+	if (.@quantity < 1 || .@quantity > .@caps[.@i]) close;
+	if (!checkweight(.@ids[.@i], .@quantity)) {
+		mes needtr("무게 또는 인벤토리 여유를 확인해 주세요.", "Check your weight and free inventory slots.");
+		close;
+	}
+	mes getitemname(.@ids[.@i]) + " x" + .@quantity;
+	mes needtr("이 알을 수령하시겠습니까?", "Claim this Lucky Egg?");
+	next;
+	if (select(needtr("수령 확정:취소", "Confirm claim:Cancel")) != 1) close;
+	.@outcome = need_donation_fixture_claim(.@ids[.@i], .@quantity);
+	if (.@outcome == 1) mes needtr("지급했습니다. 저장 상태는 수령 내역에서 확인하세요.", "Item added. Check claim history to verify the save.");
+	else if (.@outcome == -3) mes needtr("지급하지 못했습니다. 인벤토리와 무게를 확인해 주세요.", "Could not add the item. Check inventory space and weight.");
+	else mes needtr("수령할 수 없습니다. 잔여 수량과 수령 내역을 확인해 주세요.", "Claim unavailable. Check the balance and claim history.");
+	close;
+
+OnInit:
+	if (!need_donation_fixture_enabled()) disablenpc "Donation Egg Clerk#need_m4_donation";
+	end;
+}

@@ -10,6 +10,12 @@
 
 //BUILDIN_DEF(example,""),
 
+#ifdef NEED_DONATION_FIXTURE_BUILD
+BUILDIN_DEF(need_donation_fixture_enabled,""),
+BUILDIN_DEF(need_donation_fixture_refresh,""),
+BUILDIN_DEF(need_donation_fixture_claim,"ii"),
+#endif
+
 BUILDIN_DEF(need_register_equipment_build,"iss"),
 BUILDIN_DEF(need_get_equipment_build_count,""),
 BUILDIN_DEF(need_show_last_equipment_build,""),

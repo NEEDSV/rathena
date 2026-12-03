@@ -67,6 +67,8 @@ typedef struct Sql Sql;
 
 /// Allocates and initializes a new Sql handle.
 struct Sql* Sql_Malloc(void);
+// Dedicated transaction handle. A connection loss must terminate the transaction.
+struct Sql* Sql_MallocNoReconnect(void);
 
 
 
