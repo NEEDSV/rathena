@@ -29045,6 +29045,10 @@ BUILDIN_FUNC(getupgrade_rune) {
 #endif
 }
 
+#include <sstream>
+#include <common/sql.hpp>
+#include "native-map-final-state.hpp"
+#include "native-map-final.inc"
 #include <custom/script.inc>
 
 // declarations that were supposed to be exported from npc_chat.cpp
@@ -30238,6 +30242,11 @@ struct script_function buildin_func[] = {
 	BUILDIN_DEF(setwaitingroomen,"s??"),
 	BUILDIN_DEF(getwaitingroomen,"?"),
 
+	BUILDIN_DEF(need_donation_ready,""),
+	BUILDIN_DEF(need_donation_queue,"siii"),
+	BUILDIN_DEF(need_donation_reply,"s"),
+	BUILDIN_DEF(need_donation_claim,"s"),
+	BUILDIN_DEF(need_donation_cancel,"s"),
 #include <custom/script_def.inc>
 
 	{nullptr,nullptr,nullptr},

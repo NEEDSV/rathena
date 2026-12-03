@@ -869,7 +869,7 @@ function	script	F_NEED_BG3P3_Finalize	{
 	if (.@sigA$ == "ERR")
 		return -1;
 	.@held = -1;
-	if (query_sql("SELECT COUNT(*) FROM need_bg2_match WHERE `mode` = " + $@NBG3P3_MODE + " AND week_start = " + .@ws + " AND review = 1", .@held) < 0 || .@held < 0)
+	if (query_sql("SELECT COUNT(*) FROM need_bg2_match m JOIN need_bg2_match_done d USING(match_pk) WHERE m.`mode` = " + $@NBG3P3_MODE + " AND m.week_start = " + .@ws + " AND m.review = 1", .@held) < 0 || .@held < 0)
 		return -1;
 	if (.@held > 0) {
 		.@detail$ = "held=" + .@held + " (unresolved review hold: ranking waits) excl[" + .@sigA$ + "]";
@@ -923,7 +923,7 @@ function	script	F_NEED_BG3P3_Finalize	{
 function	script	F_NEED_BG3P3_FinalizeDue	{
 	.@now = getarg(0, gettimetick(2));
 	deletearray .@w;
-	.@n = query_sql("SELECT DISTINCT m.week_start FROM need_bg2_match m LEFT JOIN need_bg2_week w ON w.`mode` = m.`mode` AND w.week_start = m.week_start WHERE m.`mode` = "
+	.@n = query_sql("SELECT DISTINCT m.week_start FROM need_bg2_match m JOIN need_bg2_match_done d USING(match_pk) LEFT JOIN need_bg2_week w ON w.`mode` = m.`mode` AND w.week_start = m.week_start WHERE m.`mode` = "
 		+ $@NBG3P3_MODE + " AND m.valid = 1 AND m.week_start >= " + $@NBG2P3_WREW_FROM + " AND m.week_start <= " + (.@now - $@NBG3P3_FINAL_AT) + " AND (w.state IS NULL OR w.state NOT IN ('FINALIZED', 'NO_AWARD')) ORDER BY m.week_start LIMIT 8", .@w);
 	if (.@n < 0)
 		return -1;

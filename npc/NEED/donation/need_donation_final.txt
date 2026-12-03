@@ -1,0 +1,113 @@
+// Import this function and call it from an operator-approved NPC.
+// A successful claim logs out this character so the normal final save finishes first.
+function	script	NEED_Donation_Final	{
+	if (!need_donation_ready()) {
+		mes "후원 수령 준비 중입니다. / Donation claims are unavailable.";
+		close;
+	}
+	.@en = select("한국어:English") == 2;
+	mes (.@en ? "NEED Donations" : "NEED 후원");
+	.@mode = select(.@en ? "Balances and mileage:Cash:Lucky Eggs:Triple Bubble Gum:Zeny:Mileage reward:Close"
+		: "보상 잔액 및 마일리지:캐시:행운의 알:3배 풍선껌:제니:마일리지 보상:닫기");
+	if (.@mode == 7)
+		close;
+	.@tier = 0;
+	if (.@mode == 6) {
+		mes (.@en ? "Enter a milestone. 10, 20, or a multiple of 20 from 40." : "10점, 20점 또는 40점부터 20점 단위로 입력하세요.");
+		input .@tier;
+		if (.@tier != 10 && .@tier != 20 && (.@tier < 40 || .@tier % 20))
+			close;
+	}
+	.@request$ = need_donation_queue("status", 0, 0, .@tier);
+	for (.@i = 0; .@i < 16 && .@request$ != ""; ++.@i) {
+		sleep2 500;
+		.@answer$ = need_donation_reply(.@request$);
+		explode(.@balance$, .@answer$, "|");
+		if (getarraysize(.@balance$) == 6)
+			break;
+	}
+	if (getarraysize(.@balance$) != 6) {
+		mes (.@en ? "Claims are temporarily unavailable." : "보상 잔액을 조회할 수 없습니다.");
+		close;
+	}
+	if (.@mode == 1) {
+		mes (.@en ? "Cash: " : "미수령 캐시: ") + .@balance$[0];
+		mes (.@en ? "Egg bundles (30 each): " : "미수령 행운의 알 (30개 묶음): ") + .@balance$[1];
+		mes (.@en ? "Bubble Gum: " : "미수령 풍선껌: ") + .@balance$[2];
+		mes (.@en ? "Zeny: " : "미수령 제니: ") + .@balance$[3];
+		mes (.@en ? "Lifetime / Next milestone: " : "누적 / 다음 마일리지: ") + .@balance$[4] + " / " + .@balance$[5];
+		close;
+	}
+	.@item = 0;
+	if (.@mode == 3 || .@mode == 6) {
+		.@offset = 0;
+		while (1) {
+			.@nation$ = .@en ? "en" : "ko";
+			.@rows = query_sql("SELECT item_id," + .@nation$ + " FROM need_donation_native.choice WHERE account_id=" +
+				getcharid(3) + " AND tier=" + .@tier + " ORDER BY item_id LIMIT 12 OFFSET " + .@offset, .@id, .@name$);
+			if (.@rows <= 0) {
+				mes (.@en ? "No eligible selection for this reward." : "이 보상에서 선택할 수 있는 아이템이 없습니다.");
+				close;
+			}
+			.@menu$ = "";
+			for (.@i = 0; .@i < .@rows; ++.@i)
+				.@menu$ += .@name$[.@i] + ":";
+			.@menu$ += (.@en ? "Previous page:Next page:Cancel" : "이전 페이지:다음 페이지:취소");
+			.@selection = select(.@menu$);
+			if (.@selection <= .@rows) {
+				.@item = .@id[.@selection - 1];
+				break;
+			}
+			if (.@selection == .@rows + 1)
+				.@offset = max(0, .@offset - 12);
+			else if (.@selection == .@rows + 2 && .@rows == 12)
+				.@offset += 12;
+			else if (.@selection == .@rows + 3)
+				close;
+		}
+	}
+	.@quantity = 1;
+	if (.@mode == 2 || .@mode == 5) {
+		.@limit = 2147483647 - (.@mode == 2 ? #CASHPOINTS : Zeny);
+		.@limit = min(.@limit, atoi(.@balance$[(.@mode == 2 ? 0 : 3)]));
+		mes (.@en ? "Available now: " : "현재 수령 가능: ") + .@limit;
+		if (.@limit <= 0)
+			close;
+		input .@quantity, 1, .@limit;
+	}
+	if (.@mode == 3) {
+		.@limit = min(1000, atoi(.@balance$[1]));
+		if (.@limit <= 0)
+			close;
+		mes (.@en ? "Enter the number of bundles (30 eggs each)." : "수령할 묶음 수를 입력하세요. 한 묶음은 30개입니다.");
+		input .@quantity, 1, .@limit;
+	}
+	if (.@quantity <= 0)
+		close;
+	setarray .@kinds$[2], "cash", "egg", "gum", "zeny", "mileage";
+	.@request$ = need_donation_queue(.@kinds$[.@mode], .@quantity, .@item, .@tier);
+	if (.@request$ == "") {
+		mes (.@en ? "Check your balance, inventory slots, stack limit, and weight." : "보유량, 인벤토리 슬롯, 중첩 한도 및 무게를 확인하세요.");
+		close;
+	}
+	for (.@i = 0; .@i < 16; ++.@i) {
+		sleep2 500;
+		.@reply$ = need_donation_reply(.@request$);
+		if (.@reply$ != "requested")
+			break;
+	}
+	if (.@reply$ != "offered") {
+		mes (.@en ? "That reward is unavailable. Check the remaining balance." : "수령할 수 없습니다. 남은 보상 또는 수령 상태를 확인하세요.");
+		close;
+	}
+	mes (.@en ? "You will be signed out while the reward is saved. Sign in again to verify receipt."
+		: "보상을 저장하는 동안 접속이 종료됩니다. 다시 접속해 지급 결과를 확인하세요.");
+	if (select(.@en ? "Save reward and sign out:Cancel" : "수령하고 접속 종료:취소") == 2) {
+		need_donation_cancel(.@request$);
+		close;
+	}
+	if (!need_donation_claim(.@request$))
+		mes (.@en ? "Could not start the save. Close any trade or storage window and check your current capacity."
+			: "저장을 시작할 수 없습니다. 거래나 창고를 닫고 현재 수령 가능량을 확인하세요.");
+	close;
+}

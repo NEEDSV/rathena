@@ -1287,7 +1287,7 @@ function	script	F_NEED_BG2P3_RankRows	{
 	deletearray $@NBG2P3_R_REACH;
 	deletearray $@NBG2P3_R_NAME$;
 	.@n = query_sql("SELECT x.char_id, x.account_id, x.pts, x.w, x.g, x.reach, COALESCE(c.name, '?') FROM (SELECT p.char_id, p.account_id, SUM(p.points) AS pts, SUM(p.win) AS w, SUM(p.valid) AS g,"
-		+ " MAX(m.ended_at) AS reach, MAX(m.match_pk) AS reachpk FROM need_bg2_match_player p JOIN need_bg2_match m ON m.match_pk = p.match_pk"
+		+ " MAX(m.ended_at) AS reach, MAX(m.match_pk) AS reachpk FROM need_bg2_match_player p JOIN need_bg2_match m ON m.match_pk = p.match_pk JOIN need_bg2_match_done d ON d.match_pk = m.match_pk"
 		+ " WHERE m.`mode` = " + $@NBG2P3_MODE + " AND m.week_start = " + getarg(0) + " AND p.valid = 1 AND m.review IN (0, 2" + (getarg(1) ? ", 1" : "") + ")"
 		+ " GROUP BY p.char_id, p.account_id HAVING g >= " + getarg(2, $@NBG2P3_MINGAMES) + ") x LEFT JOIN `char` c ON c.char_id = x.char_id"
 		+ " ORDER BY x.pts DESC, x.w DESC, (x.w * 1.000000000000 / x.g) DESC, x.reach ASC, x.reachpk ASC, x.char_id ASC LIMIT " + getarg(3, 200),
@@ -1304,7 +1304,7 @@ function	script	F_NEED_BG2P3_Award$	{
 	cleararray $@NBG2P3_AW_CID[0], 0, 4;
 	cleararray $@NBG2P3_AW_AID[0], 0, 4;
 	.@acc = 0;
-	if (query_sql("SELECT COUNT(DISTINCT p.account_id) FROM need_bg2_match_player p JOIN need_bg2_match m ON m.match_pk = p.match_pk WHERE m.`mode` = " + $@NBG2P3_MODE
+	if (query_sql("SELECT COUNT(DISTINCT p.account_id) FROM need_bg2_match_player p JOIN need_bg2_match m ON m.match_pk = p.match_pk JOIN need_bg2_match_done d ON d.match_pk = m.match_pk WHERE m.`mode` = " + $@NBG2P3_MODE
 		+ " AND m.week_start = " + .@ws + " AND p.valid = 1 AND m.review IN (0, 2" + (.@incl ? ", 1" : "") + ")", .@acc) < 0)
 		return "ERR";
 	$@NBG2P3_AW_ACC = .@acc;
@@ -1358,7 +1358,7 @@ function	script	F_NEED_BG2P3_Finalize	{
 	// ISSUE-02: 그 주차에 미처리 검토 보류(review = 1) 경기가 1건이라도 있으면 순위를 확정하지 않는다(영향도 계산 없음).
 	// GM 이 모두 approve / release / void 해 0건이 되면 다음 자동 확정(FinalizeDue) 또는 GM due / finalize 에서 확정된다.
 	.@held = -1;
-	if (query_sql("SELECT COUNT(*) FROM need_bg2_match WHERE `mode` = " + $@NBG2P3_MODE + " AND week_start = " + .@ws + " AND review = 1", .@held) < 0 || .@held < 0)
+	if (query_sql("SELECT COUNT(*) FROM need_bg2_match m JOIN need_bg2_match_done d USING(match_pk) WHERE m.`mode` = " + $@NBG2P3_MODE + " AND m.week_start = " + .@ws + " AND m.review = 1", .@held) < 0 || .@held < 0)
 		return -1;
 	if (.@held > 0) {
 		.@detail$ = "held=" + .@held + " (unresolved review hold: ranking waits) excl[" + .@sigA$ + "]";
@@ -1418,7 +1418,7 @@ function	script	F_NEED_BG2P3_Finalize	{
 function	script	F_NEED_BG2P3_FinalizeDue	{
 	.@now = getarg(0, gettimetick(2));
 	deletearray .@w;
-	.@n = query_sql("SELECT DISTINCT m.week_start FROM need_bg2_match m LEFT JOIN need_bg2_week w ON w.`mode` = m.`mode` AND w.week_start = m.week_start WHERE m.`mode` = "
+	.@n = query_sql("SELECT DISTINCT m.week_start FROM need_bg2_match m JOIN need_bg2_match_done d USING(match_pk) LEFT JOIN need_bg2_week w ON w.`mode` = m.`mode` AND w.week_start = m.week_start WHERE m.`mode` = "
 		+ $@NBG2P3_MODE + " AND m.valid = 1 AND m.week_start >= " + $@NBG2P3_WREW_FROM + " AND m.week_start <= " + (.@now - $@NBG2P3_FINAL_AT) + " AND (w.state IS NULL OR w.state NOT IN ('FINALIZED', 'NO_AWARD')) ORDER BY m.week_start LIMIT 8", .@w);
 	if (.@n < 0)
 		return -1;

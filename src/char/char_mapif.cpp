@@ -457,7 +457,9 @@ int32 chmapif_parse_reqsavechar(int32 fd, int32 id){
 		uint32 aid = RFIFOL( fd, 4 ), cid = RFIFOL( fd, 8 );
 		uint16 size = RFIFOW( fd, 2 );
 
-		if (size - 13 != sizeof(struct mmo_charstatus))
+		const bool donation_final = RFIFOB(fd,12) &&
+			size == 13 + sizeof(struct mmo_charstatus) + 32;
+		if (!donation_final && size != 13 + sizeof(struct mmo_charstatus))
 		{
 			ShowError("parse_from_map (save-char): Size mismatch! %d != %" PRIuPTR "\n", size-13, sizeof(struct mmo_charstatus));
 			RFIFOSKIP(fd,size);
@@ -470,7 +472,18 @@ int32 chmapif_parse_reqsavechar(int32 fd, int32 id){
 		if( RFIFOB( fd, 12 ) || RFIFOB( fd, 13 ) || ( character != nullptr && character->char_id == cid ) ){
 			struct mmo_charstatus char_dat;
 			memcpy(&char_dat, RFIFOP(fd,13), sizeof(struct mmo_charstatus));
-			char_mmo_char_tosql(cid, &char_dat);
+			const bool saved = char_mmo_char_tosql(cid, &char_dat) == 0;
+			const char* enabled = std::getenv("NEED_DONATION_FINAL");
+			if (donation_final && enabled && strcmp(enabled, "1") == 0 && character != nullptr &&
+				character->char_id == cid && character->server == id && char_dat.account_id == aid && char_dat.char_id == cid) {
+				const std::string ticket(RFIFOCP(fd, 13 + sizeof(char_dat)), 32);
+				if (ticket.find_first_not_of("0123456789abcdef") == std::string::npos) {
+					const int status = saved ? Sql_Query(sql_handle, "CALL need_donation_apply_final(%u,%u,'%s')",aid,cid,ticket.c_str()) :
+						Sql_Query(sql_handle, "UPDATE need_donation_native.request SET state='refused' WHERE id='%s' AND account_id=%u AND char_id=%u AND state='armed'",ticket.c_str(),aid,cid);
+					if (status != SQL_SUCCESS) Sql_ShowDebug(sql_handle);
+					Sql_FreeResult(sql_handle);
+				}
+			}
 		} else {	//This may be valid on char-server reconnection, when re-sending characters that already logged off.
 			ShowError("parse_from_map (save-char): Received data for non-existant/offline character (%d:%d).\n", aid, cid);
 			char_set_char_online(id, cid, aid);

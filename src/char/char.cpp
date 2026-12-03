@@ -532,7 +532,7 @@ int32 char_mmo_char_tosql(uint32 char_id, struct mmo_charstatus* p){
 			online->vicious_mind_zeny_dirty_char_id = 0;
 	}
 
-	return 0;
+	return errors;
 }
 
 /// Saves an array of 'item' entries into the specified table.

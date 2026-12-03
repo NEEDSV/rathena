@@ -2,6 +2,7 @@
 // For more information, see LICENCE in the main folder
 
 #include "chrif.hpp"
+#include "native-map-final-state.hpp"
 
 #include <cstdlib>
 #include <cstring>
@@ -346,7 +347,9 @@ int32 chrif_save(map_session_data *sd, int32 flag) {
 	if (sd->vars_dirty)
 		intif_saveregistry(sd);
 
-	mmo_charstatus_len = sizeof(sd->status) + 13;
+	auto donation = need_donation_armed.find(sd->status.char_id);
+	const bool donation_final = (flag&CSAVE_QUIT) && donation != need_donation_armed.end();
+	mmo_charstatus_len = sizeof(sd->status) + 13 + (donation_final ? 32 : 0);
 	WFIFOHEAD(char_fd, mmo_charstatus_len);
 	WFIFOW(char_fd,0) = 0x2b01;
 	WFIFOW(char_fd,2) = mmo_charstatus_len;
@@ -356,6 +359,10 @@ int32 chrif_save(map_session_data *sd, int32 flag) {
 
 	// Copy the whole status into the packet
 	memcpy( WFIFOP( char_fd, 13 ), &sd->status, sizeof( struct mmo_charstatus ) );
+	if (donation_final) {
+		memcpy(WFIFOP(char_fd, 13 + sizeof(sd->status)), donation->second.data(), 32);
+		need_donation_armed.erase(donation);
+	}
 
 	WFIFOSET(char_fd, WFIFOW(char_fd,2));
 
