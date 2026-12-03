@@ -1,0 +1,211 @@
+//============================================================
+// NEED 2026 겨울 축제 - 공동 트리 버닝 (D-11 B / D-12 C)
+//============================================================
+//= 40% EXP +50% 24h / 80% 일반 드롭 +50% 24h / 100% EXP·드롭 +50% 48h. 서버 전체, 개인 조건 없음.
+//= 규칙
+//=   - 단계 최초 달성 때 한 번만 예약 (need_winter_burn.stage UNIQUE). 1/30 04:00 이후 신규 예약 없음.
+//=   - 공동 버닝은 한 번에 하나, 예약 순(FIFO). 크리스마스 / 신년 특별 기간에는 일시정지하고
+//=     남은 시간을 DB 에 저장했다가 특별 기간이 끝나면 이어서 쓴다.
+//=   - 종료 예정 시각(ends_epoch)이 DB 에 있으므로 서버가 꺼져 있던 시간도 정상 경과로 친다.
+//=     꺼져 있는 동안 특별 기간이 시작/종료됐으면 그 구간만큼 뒤로 민다.
+//=   - CLAIM_ONLY(1/30~2/6)에는 이미 예약된 버닝을 그대로 소진. 2/6 04:00 강제 종료.
+//= 효과 적용은 C++(need_winter.cpp) 가 $NEED_WT_CB_EXP / _DROP / _END 를 읽어서 한다.
+//=   _END 를 넘으면 C++ 이 스스로 0 으로 본다(이 스크립트 1분 주기와 무관하게 끝 시각이 정확하다).
+//= state: Q 대기 / R 진행(ends_epoch) / P 일시정지(remaining_sec, finished_epoch = 정지 시각) / D 완료 / C 취소
+//============================================================
+
+// 예약. getarg(0) 단계(40/80/100). 반환 1 예약 / 0 이미 있음 / -1 기간 밖
+function	script	F_WT_BurnReserve	{
+	.@st = getarg(0);
+	if (needwinterclock(1) != 2)
+		return -1;
+	if (.@st == 40) {
+		.@e = 50; .@d = 0; .@sec = 86400;
+	}
+	else if (.@st == 80) {
+		.@e = 0; .@d = 50; .@sec = 86400;
+	}
+	else if (.@st == 100) {
+		.@e = 50; .@d = 50; .@sec = 172800;
+	}
+	else
+		return -1;
+	query_sql("INSERT IGNORE INTO `need_winter_burn` (`stage`,`exp_pct`,`drop_pct`,`duration_sec`,`remaining_sec`,`state`,`created_epoch`) VALUES (" + .@st + "," + .@e + "," + .@d + "," + .@sec + "," + .@sec + ",'Q'," + needwinterclock(0) + ")");
+	query_sql("SELECT ROW_COUNT()", .@n);
+	if (.@n != 1)
+		return 0;
+	callfunc "F_WT_Log", "BURN", "RESERVE", 0, 0, 0, 0, "S" + .@st, "exp=" + .@e + " drop=" + .@d + " sec=" + .@sec;
+	donpcevent "WinterBurn#wt26::OnTick";
+	return 1;
+}
+
+// 특별 기간 경계. 결과 .@ 이 아니라 임시 전역 배열 $@wt_sp_s[], $@wt_sp_e[] (시작 순)
+function	script	F_WT_SpecialBounds	{
+	setarray $@wt_sp_s[0], getbattleflag("need_winter_xmas_start"), getbattleflag("need_winter_newyear_start");
+	setarray $@wt_sp_e[0], getbattleflag("need_winter_xmas_end"), getbattleflag("need_winter_newyear_end");
+	return 2;
+}
+
+// C++ 이 읽는 값 갱신
+function	script	F_WT_BurnApply	{
+	$NEED_WT_CB_EXP = getarg(0);
+	$NEED_WT_CB_DROP = getarg(1);
+	$NEED_WT_CB_END = getarg(2);
+	return;
+}
+
+// 한 번 맞추기. 공지가 필요한 변화는 $@wt_burn_msg$ 에 남긴다.
+function	script	F_WT_BurnTick	{
+	.@now = needwinterclock(0);
+	.@phase = needwinterclock(1);
+	.@closed = getbattleflag("need_winter_closed_at");
+	callfunc "F_WT_SpecialBounds";
+	$@wt_burn_msg$ = "";
+
+	if (.@phase == 0 || .@phase == 1) {
+		callfunc "F_WT_BurnApply", 0, 0, 0;
+		return 0;
+	}
+	// 2/6 04:00 강제 종료: 남은 진행 / 정지 / 대기를 모두 끝낸다
+	if (.@phase == 4) {
+		query_sql("UPDATE `need_winter_burn` SET `state`='C',`finished_epoch`=" + .@closed + ",`note`='closed' WHERE `state` IN ('Q','R','P')");
+		query_sql("SELECT ROW_COUNT()", .@n);
+		if (.@n > 0)
+			callfunc "F_WT_Log", "BURN", "FORCE_END", 0, 0, 0, 0, "", "rows=" + .@n;
+		callfunc "F_WT_BurnApply", 0, 0, 0;
+		return 0;
+	}
+
+	.@free = 0;    // 앞 버닝이 끝난 시각 (꺼져 있던 동안 연달아 끝난 경우)
+	for (.@guard = 0; .@guard < 10; .@guard++) {
+		// 1) 진행 중 행
+		.@rows = query_sql("SELECT `id`,`stage`,`exp_pct`,`drop_pct`,`started_epoch`,`ends_epoch` FROM `need_winter_burn` WHERE `state`='R' ORDER BY `id` LIMIT 1", .@id, .@st, .@e, .@d, .@sa, .@en);
+		if (.@rows > 0) {
+			// 진행 중에 지나간 특별 기간만큼 뒤로 민다 / 지금 특별 기간이면 멈춘다
+			for (.@k = 0; .@k < 2; .@k++) {
+				.@ss = $@wt_sp_s[.@k]; .@se = $@wt_sp_e[.@k];
+				if (.@ss <= 0 || .@se <= .@ss)
+					continue;
+				if (.@sa >= .@ss || .@en <= .@ss || .@ss > .@now)
+					continue;
+				// .@sa < 특별 시작 < .@en 이고 특별 기간이 이미 시작됨
+				if (.@now < .@se) {
+					.@rem = .@en - .@ss;
+					query_sql("UPDATE `need_winter_burn` SET `state`='P',`remaining_sec`=" + .@rem + ",`ends_epoch`=0,`finished_epoch`=" + .@ss + " WHERE `id`=" + .@id + " AND `state`='R'");
+					callfunc "F_WT_Log", "BURN", "PAUSE", 0, 0, 0, 0, "S" + .@st, "remaining=" + .@rem + " special=" + .@k;
+					$@wt_burn_msg$ = "PAUSE";
+					callfunc "F_WT_BurnApply", 0, 0, 0;
+					return 0;
+				}
+				.@en += .@se - .@ss;
+				.@sa = .@se;
+				query_sql("UPDATE `need_winter_burn` SET `ends_epoch`=" + .@en + " WHERE `id`=" + .@id);
+				callfunc "F_WT_Log", "BURN", "SHIFT", 0, 0, 0, 0, "S" + .@st, "special=" + .@k + " new_end=" + .@en;
+			}
+			if (.@en > .@closed)
+				.@en = .@closed;
+			if (.@en <= .@now) {
+				query_sql("UPDATE `need_winter_burn` SET `state`='D',`remaining_sec`=0,`finished_epoch`=" + .@en + " WHERE `id`=" + .@id + " AND `state`='R'");
+				callfunc "F_WT_Log", "BURN", "DONE", 0, 0, 0, 0, "S" + .@st, "end=" + .@en;
+				$@wt_burn_msg$ = "DONE";
+				.@free = .@en;
+				continue;
+			}
+			callfunc "F_WT_BurnApply", .@e, .@d, .@en;
+			return .@id;
+		}
+
+		// 2) 다음 행 (정지 > 대기, 예약 순)
+		callfunc "F_WT_BurnApply", 0, 0, 0;
+		.@rows = query_sql("SELECT `id`,`stage`,`remaining_sec`,`created_epoch`,`finished_epoch`,`state` FROM `need_winter_burn` WHERE `state` IN ('P','Q') ORDER BY `id` LIMIT 1", .@id, .@st, .@rem, .@cr, .@pe, .@s$);
+		if (.@rows < 1)
+			return 0;
+		// 시작 시각: 앞 버닝 종료 / 예약 / 정지 시각 중 가장 늦은 때. 그사이 끝난 특별 기간이 있으면 그 끝.
+		.@at = .@cr;
+		if (.@free > .@at) .@at = .@free;
+		if (.@s$ == "P" && .@pe > .@at) .@at = .@pe;
+		.@in_special = 0;
+		for (.@k = 0; .@k < 2; .@k++) {
+			.@ss = $@wt_sp_s[.@k]; .@se = $@wt_sp_e[.@k];
+			if (.@ss <= 0 || .@se <= .@ss)
+				continue;
+			if (.@at >= .@ss && .@at < .@se) {
+				if (.@now < .@se)
+					.@in_special = 1;
+				else
+					.@at = .@se;
+			}
+		}
+		if (.@in_special || needwinterclock(2))
+			return 0;
+		.@en = .@at + .@rem;
+		query_sql("UPDATE `need_winter_burn` SET `state`='R',`started_epoch`=IF(`started_epoch`=0," + .@at + ",`started_epoch`),`ends_epoch`=" + .@en + ",`finished_epoch`=0 WHERE `id`=" + .@id + " AND `state`='" + .@s$ + "'");
+		query_sql("SELECT ROW_COUNT()", .@n);
+		if (.@n != 1)
+			return 0;
+		callfunc "F_WT_Log", "BURN", (.@s$ == "P") ? "RESUME" : "START", 0, 0, 0, 0, "S" + .@st, "at=" + .@at + " end=" + .@en;
+		$@wt_burn_msg$ = (.@s$ == "P") ? "RESUME" : "START";
+		// 진행 행이 생겼으니 다음 바퀴에서 특별 기간 / 종료를 다시 본다 (started_epoch 는 처음 시작 시각일 수 있어 .@at 기준으로 맞춘다)
+		query_sql("UPDATE `need_winter_burn` SET `started_epoch`=" + .@at + " WHERE `id`=" + .@id + " AND `started_epoch`<" + .@at);
+	}
+	return 0;
+}
+
+// 현재 버닝 안내 문자열 (Hub / 마을 NPC)
+function	script	F_WT_BurnStatus$	{
+	.@now = needwinterclock(0);
+	if (needwinterclock(2))
+		return needtr("특별 기간 버닝 진행 중 (EXP +100%, 일반 드롭 +50%, 겨울 재화 x1.5)", "Special period burning (EXP +100%, item drop +50%, winter currency x1.5)");
+	if ($NEED_WT_CB_END > .@now && ($NEED_WT_CB_EXP > 0 || $NEED_WT_CB_DROP > 0)) {
+		.@left = $NEED_WT_CB_END - .@now;
+		.@s$ = needtr("트리 버닝 ", "Tree burning ");
+		if ($NEED_WT_CB_EXP > 0)
+			.@s$ += "EXP +" + $NEED_WT_CB_EXP + "% ";
+		if ($NEED_WT_CB_DROP > 0)
+			.@s$ += needtr("드롭 +", "Drop +") + $NEED_WT_CB_DROP + "% ";
+		.@s$ += needtr("(남은 ", "(") + (.@left / 3600) + needtr("시간 ", "h ") + ((.@left % 3600) / 60) + needtr("분)", "m left)");
+		if (callfunc("F_WT_Halted", "BURN"))
+			.@s$ += needtr(" - 점검 중 일시 중단", " - paused for maintenance");
+		return .@s$;
+	}
+	query_sql("SELECT COUNT(*) FROM `need_winter_burn` WHERE `state` IN ('P','Q')", .@w);
+	if (.@w > 0)
+		return needtr("트리 버닝 대기 ", "Tree burnings waiting: ") + .@w + needtr("건", "");
+	return needtr("진행 중인 트리 버닝 없음", "No tree burning running");
+}
+
+-	script	WinterBurn#wt26	-1,{
+	end;
+
+OnInit:
+	if (!$NEED_WT_READY) {
+		callfunc "F_WT_BurnApply", 0, 0, 0;
+		end;
+	}
+	donpcevent strnpcinfo(0) + "::OnTick";
+	initnpctimer;
+	end;
+
+OnTimer60000:
+	stopnpctimer;
+	donpcevent strnpcinfo(0) + "::OnTick";
+	initnpctimer;
+	end;
+
+OnTick:
+	if (!$NEED_WT_READY)
+		end;
+	callfunc "F_WT_BurnTick";
+	if ($@wt_burn_msg$ == "START" || $@wt_burn_msg$ == "RESUME") {
+		.@txt$ = "";
+		if ($NEED_WT_CB_EXP > 0) .@txt$ += "EXP +" + $NEED_WT_CB_EXP + "% ";
+		if ($NEED_WT_CB_DROP > 0) .@txt$ += "DROP +" + $NEED_WT_CB_DROP + "% ";
+		.@h = ($NEED_WT_CB_END - needwinterclock(0) + 59) / 3600;
+		announcelang "[겨울 축제] 크리스마스 트리 버닝 " + (($@wt_burn_msg$ == "RESUME") ? "재개" : "시작") + "! " + .@txt$ + "(약 " + .@h + "시간)", "[Winter Festival] Tree burning " + (($@wt_burn_msg$ == "RESUME") ? "resumed" : "started") + "! " + .@txt$ + "(about " + .@h + "h)", bc_all, "0x66CCFF";
+	}
+	else if ($@wt_burn_msg$ == "PAUSE")
+		announcelang "[겨울 축제] 특별 기간이 시작되어 트리 버닝이 잠시 멈춥니다. 남은 시간은 특별 기간 뒤에 이어집니다.", "[Winter Festival] The special period started: the Tree burning pauses and resumes with its remaining time afterwards.", bc_all, "0x66CCFF";
+	else if ($@wt_burn_msg$ == "DONE")
+		announcelang "[겨울 축제] 크리스마스 트리 버닝이 끝났습니다.", "[Winter Festival] The Tree burning has ended.", bc_all, "0x66CCFF";
+	end;
+}

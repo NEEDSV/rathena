@@ -1,0 +1,413 @@
+//============================================================
+// NEED 2026 겨울 축제 - 크리스마스 트리 (기부 / 개인·주간·전체 단계 보상)
+//============================================================
+//= 기부 (D-11, D-13, D-14, P-1)
+//=   장식 1개를 실제로 소비할 때마다 개인 / 전체 / 해당 주 누적이 각각 +1. 1 / 10 / 100 / 전체 기부.
+//=   기부 자체에는 계정/IP 상한과 랭킹이 없다. ACTIVE 에만 가능.
+//=   처리 순서: 장식 보유 확인 -> 누적 UPDATE(개인 행 + 서버 행을 한 문장으로) -> delitem -> 로그.
+//=     SQL 이 실패하면 스크립트가 멈춰 장식은 그대로 남는다.
+//=     서버 장애로 인벤토리 저장 전에 맵서버가 죽으면 누적과 장식 수량이 어긋날 수 있다.
+//=     (P-1 운영자 결정: 저장 확인/신규 원장 없이 진행, 잔여 위험 수용, 로그 대사로 수동 복구)
+//=   공동 단계 최초 달성은 need_winter_milestone 에 한 번만 들어가고(INSERT IGNORE), 그때만 공지 / 버닝 예약.
+//=   여러 단계를 한 번에 넘으면 낮은 단계부터 순서대로 처리한다.
+//=
+//= 보상 (D-15, D-25). 모든 단계 보상은 계정 + IP 단계별 1회, 가족 예외. 기여는 차감하지 않는다. 소급 / 일괄 수령.
+//=   개인 누적   50 코인10 / 100 코인20 / 200 코인30 / 300 상위교범3·3배껌2·대축1·캐시20000 / 400 코인50
+//=               500 의상A / 600 코인70 / 700 상위교범5·3배껌3·대축2·망치1·캐시30000 / 800 코인100 / 1000 의상B
+//=   전체 공동   20% 코인10 / 60% 코인20 / 100% 특별선물 (상위교범5·3배껌3·대축2·망치1·캐시50000·코인50·제니1000만)
+//=               수령 조건: 수령 시점 개인 누적 100 이상
+//=               40% EXP+50% 24h / 80% 드롭+50% 24h / 100% EXP·드롭 +50% 48h 버닝은 need_winter_burn.txt
+//=   주간 공동   25/50/75/100% 코인 5/5/10/10. 수령 조건: 그 주 개인 기부 30 이상 (다음 주 기부로 채울 수 없음)
+//=   수령 기한 2027-02-06 04:00 (CLAIM_ONLY 포함). 이미 끝난 버닝은 개인 소급 없음.
+//============================================================
+
+// 전체/주간 단계 정의 (%)
+function	script	F_WT_TreeStages	{
+	if (getarg(0) == "G")
+		setarray .@s[0], 20, 40, 60, 80, 100;
+	else
+		setarray .@s[0], 25, 50, 75, 100;
+	copyarray getarg(1), .@s[0], getarraysize(.@s);
+	return getarraysize(.@s);
+}
+
+// 개인 누적 (계정). getarg(0) 주차 (-1 = 전체 합)
+function	script	F_WT_MyContrib	{
+	if (getarg(0, -1) < 0)
+		query_sql("SELECT IFNULL(SUM(`amount`),0) FROM `need_winter_contrib` WHERE `account_id`=" + getcharid(3), .@v);
+	else
+		query_sql("SELECT IFNULL(SUM(`amount`),0) FROM `need_winter_contrib` WHERE `account_id`=" + getcharid(3) + " AND `week`=" + getarg(0), .@v);
+	return .@v;
+}
+
+// 서버 누적. getarg(0) 주차 (-1 = 전체 합)
+function	script	F_WT_ServerContrib	{
+	if (getarg(0, -1) < 0)
+		query_sql("SELECT IFNULL(SUM(`amount`),0) FROM `need_winter_contrib` WHERE `account_id`=0", .@v);
+	else
+		query_sql("SELECT IFNULL(SUM(`amount`),0) FROM `need_winter_contrib` WHERE `account_id`=0 AND `week`=" + getarg(0), .@v);
+	return .@v;
+}
+
+// 단계 달성 여부 (milestone 행). getarg: 0 scope$ / 1 week / 2 stage
+function	script	F_WT_Reached	{
+	query_sql("SELECT COUNT(*) FROM `need_winter_milestone` WHERE `scope`='" + escape_sql(getarg(0)) + "' AND `week`=" + getarg(1) + " AND `stage`=" + getarg(2), .@c);
+	return (.@c > 0);
+}
+
+// 공동 단계 최초 달성 처리. getarg(0) 주차 (주간 단계 검사 대상, -1 이면 주간 생략)
+// 기부 / GM 목표 하향 직후 부른다. 플레이어가 없어도 동작한다.
+function	script	F_WT_TreeMilestones	{
+	.@w = getarg(0, -1);
+	.@now = needwinterclock(0);
+
+	// 전체 단계 (5~6주차 달성 지향). 목표가 0 이면 아무것도 하지 않는다.
+	.@goal = $NEED_WT_GOAL_TOTAL;
+	if (.@goal > 0) {
+		.@total = callfunc("F_WT_ServerContrib", -1);
+		.@n = callfunc("F_WT_TreeStages", "G", .@gs);
+		for (.@i = 0; .@i < .@n; .@i++) {
+			if (.@total * 100 < .@goal * .@gs[.@i])
+				break;
+			query_sql("INSERT IGNORE INTO `need_winter_milestone` (`scope`,`week`,`stage`,`achieved_epoch`,`total_at`,`goal_at`) VALUES ('G',0," + .@gs[.@i] + "," + .@now + "," + .@total + "," + .@goal + ")");
+			query_sql("SELECT ROW_COUNT()", .@first);
+			if (.@first != 1)
+				continue;
+			callfunc "F_WT_Log", "MILESTONE", "TREE_G", 0, 0, 0, 0, "G" + .@gs[.@i], "total=" + .@total + " goal=" + .@goal;
+			announcelang "[겨울 축제] 크리스마스 트리 전체 목표 " + .@gs[.@i] + "% 달성! (" + callfunc("F_InsertComma", .@total) + " / " + callfunc("F_InsertComma", .@goal) + ")", "[Winter Festival] The Christmas Tree reached " + .@gs[.@i] + "% of the server goal! (" + callfunc("F_InsertComma", .@total) + " / " + callfunc("F_InsertComma", .@goal) + ")", bc_all, "0x66CCFF";
+			if (.@gs[.@i] == 40 || .@gs[.@i] == 80 || .@gs[.@i] == 100)
+				callfunc "F_WT_BurnReserve", .@gs[.@i];
+		}
+	}
+
+	// 주간 단계 (5~7일차 달성 지향)
+	.@goal = $NEED_WT_GOAL_WEEK;
+	if (.@w >= 0 && .@w <= 5 && .@goal > 0) {
+		.@wt = callfunc("F_WT_ServerContrib", .@w);
+		.@n = callfunc("F_WT_TreeStages", "W", .@ws);
+		for (.@i = 0; .@i < .@n; .@i++) {
+			if (.@wt * 100 < .@goal * .@ws[.@i])
+				break;
+			query_sql("INSERT IGNORE INTO `need_winter_milestone` (`scope`,`week`,`stage`,`achieved_epoch`,`total_at`,`goal_at`) VALUES ('W'," + .@w + "," + .@ws[.@i] + "," + .@now + "," + .@wt + "," + .@goal + ")");
+			query_sql("SELECT ROW_COUNT()", .@first);
+			if (.@first != 1)
+				continue;
+			callfunc "F_WT_Log", "MILESTONE", "TREE_W", 0, 0, 0, 0, "W" + .@w + "_" + .@ws[.@i], "week_total=" + .@wt + " goal=" + .@goal;
+			announcelang "[겨울 축제] 이번 주 트리 목표 " + .@ws[.@i] + "% 달성! (" + callfunc("F_InsertComma", .@wt) + " / " + callfunc("F_InsertComma", .@goal) + ")", "[Winter Festival] This week's Tree goal reached " + .@ws[.@i] + "%! (" + callfunc("F_InsertComma", .@wt) + " / " + callfunc("F_InsertComma", .@goal) + ")", bc_all, "0x66CCFF";
+		}
+	}
+	return;
+}
+
+// 기부. getarg(0) 수량. 반환 기부한 수량, 0 이하 실패 (-1 기간/중단, -2 장식 부족, -3 수량 오류)
+function	script	F_WT_Donate	{
+	.@n = getarg(0);
+	if (callfunc("F_WT_Open", "TREE") != 1)
+		return -1;
+	if (.@n < 1 || .@n > 30000)
+		return -3;
+	.@orn = callfunc("F_WT_Orn");
+	if (countitem(.@orn) < .@n)
+		return -2;
+	.@w = callfunc("F_WT_Week");
+	if (.@w < 0)
+		return -1;
+	.@aid = getcharid(3);
+
+	// 개인 행과 서버 행을 한 문장으로 올린다 (InnoDB 한 문장 = 둘 다 반영되거나 둘 다 안 됨).
+	query_sql("INSERT INTO `need_winter_contrib` (`account_id`,`week`,`amount`) VALUES (" + .@aid + "," + .@w + "," + .@n + "),(0," + .@w + "," + .@n + ") ON DUPLICATE KEY UPDATE `amount`=`amount`+VALUES(`amount`)");
+	delitem .@orn, .@n;
+	callfunc "F_WT_Log", "SPEND", "DONATE", .@orn, -.@n, 0, 0, "W" + .@w, "personal_after=" + callfunc("F_WT_MyContrib", -1);
+	callfunc "F_WT_TreeMilestones", .@w;
+	return .@n;
+}
+
+//------------------------------------------------------------
+// 보상 목록. 단계마다 key$ / period / 조건 / 묶음
+//------------------------------------------------------------
+// 개인 단계 정의. getarg(0) 인덱스 0~9 -> 임시 변수 @wt_th, @wt_b$, @wt_cash
+function	script	F_WT_PersonalDef	{
+	setarray .@th[0], 50, 100, 200, 300, 400, 500, 600, 700, 800, 1000;
+	.@c = callfunc("F_WT_Coin");
+	.@i = getarg(0);
+	@wt_th = .@th[.@i];
+	@wt_cash = 0;
+	switch (.@th[.@i]) {
+	case 50:   @wt_b$ = .@c + ":10"; break;
+	case 100:  @wt_b$ = .@c + ":20"; break;
+	case 200:  @wt_b$ = .@c + ":30"; break;
+	case 300:  @wt_b$ = "14545:3,12412:2,6635:1"; @wt_cash = 20000; break;
+	case 400:  @wt_b$ = .@c + ":50"; break;
+	case 500:  @wt_b$ = callfunc("F_WT_Costume", 6) + ":1"; break;
+	case 600:  @wt_b$ = .@c + ":70"; break;
+	case 700:  @wt_b$ = "14545:5,12412:3,6635:2,23436:1"; @wt_cash = 30000; break;
+	case 800:  @wt_b$ = .@c + ":100"; break;
+	case 1000: @wt_b$ = callfunc("F_WT_Costume", 7) + ":1"; break;
+	}
+	return 10;
+}
+
+// 수령 가능한 보상을 모두 모은다. 결과 임시 배열:
+//   @wt_rk$[] 원장 product key / @wt_rp[] period / @wt_rb$[] 묶음 / @wt_rc[] 캐시 / @wt_rz[] 제니 / @wt_rn$[] 표시 이름
+// 반환 개수. 이미 받은 것(계정 기준)은 빼고, IP 는 실제 수령 때 검사한다.
+function	script	F_WT_TreeClaimable	{
+	deletearray @wt_rk$; deletearray @wt_rp; deletearray @wt_rb$; deletearray @wt_rc; deletearray @wt_rz; deletearray @wt_rn$;
+	.@k = 0;
+	.@c = callfunc("F_WT_Coin");
+	.@mine = callfunc("F_WT_MyContrib", -1);
+
+	// 개인 누적
+	for (.@i = 0; .@i < 10; .@i++) {
+		callfunc "F_WT_PersonalDef", .@i;
+		if (.@mine < @wt_th)
+			break;
+		if (callfunc("F_WT_LimitUsed", "ACCOUNT", "P" + @wt_th, 0) != 0)
+			continue;
+		@wt_rk$[.@k] = "P" + @wt_th; @wt_rp[.@k] = 0; @wt_rb$[.@k] = @wt_b$; @wt_rc[.@k] = @wt_cash; @wt_rz[.@k] = 0;
+		@wt_rn$[.@k] = needtr("개인 누적 ", "Personal ") + @wt_th;
+		.@k++;
+	}
+
+	// 전체 공동 (수령 시 개인 누적 100 이상)
+	if (.@mine >= 100) {
+		setarray .@gs[0], 20, 60, 100;
+		for (.@i = 0; .@i < 3; .@i++) {
+			if (!callfunc("F_WT_Reached", "G", 0, .@gs[.@i]))
+				continue;
+			if (callfunc("F_WT_LimitUsed", "ACCOUNT", "G" + .@gs[.@i], 0) != 0)
+				continue;
+			@wt_rk$[.@k] = "G" + .@gs[.@i]; @wt_rp[.@k] = 0; @wt_rc[.@k] = 0; @wt_rz[.@k] = 0;
+			if (.@gs[.@i] == 20)
+				@wt_rb$[.@k] = .@c + ":10";
+			else if (.@gs[.@i] == 60)
+				@wt_rb$[.@k] = .@c + ":20";
+			else {
+				@wt_rb$[.@k] = "14545:5,12412:3,6635:2,23436:1," + .@c + ":50";
+				@wt_rc[.@k] = 50000;
+				@wt_rz[.@k] = 10000000;
+			}
+			@wt_rn$[.@k] = needtr("전체 목표 ", "Server goal ") + .@gs[.@i] + "%";
+			.@k++;
+		}
+	}
+
+	// 주간 공동 (그 주 개인 30 이상). 지난 주차 포함.
+	.@cw = callfunc("F_WT_Week");
+	setarray .@ws[0], 25, 50, 75, 100;
+	setarray .@wc[0], 5, 5, 10, 10;
+	for (.@w = 0; .@w <= .@cw; .@w++) {
+		if (callfunc("F_WT_MyContrib", .@w) < 30)
+			continue;
+		for (.@i = 0; .@i < 4; .@i++) {
+			if (!callfunc("F_WT_Reached", "W", .@w, .@ws[.@i]))
+				continue;
+			if (callfunc("F_WT_LimitUsed", "ACCOUNT", "W" + .@ws[.@i], .@w + 1) != 0)
+				continue;
+			@wt_rk$[.@k] = "W" + .@ws[.@i]; @wt_rp[.@k] = .@w + 1; @wt_rb$[.@k] = .@c + ":" + .@wc[.@i]; @wt_rc[.@k] = 0; @wt_rz[.@k] = 0;
+			@wt_rn$[.@k] = needtr("주간 ", "Week ") + callfunc("F_WT_WeekLabel$", .@w) + " " + .@ws[.@i] + "%";
+			.@k++;
+		}
+	}
+	return .@k;
+}
+
+// 하나 수령. getarg(0) @wt_r* 인덱스. 반환 1 성공 / 한도 결과(0,-3,-4,-5) / -10 검사 실패
+// 조건은 F_WT_TreeClaimable 직전 계산 결과를 쓴다 (기여는 줄지 않으므로 다시 낮아지지 않는다).
+function	script	F_WT_TreeClaimOne	{
+	.@i = getarg(0);
+	.@why$ = callfunc("F_WT_CanGive$", @wt_rb$[.@i], @wt_rc[.@i], @wt_rz[.@i]);
+	if (.@why$ != "") {
+		@wt_fail$ = .@why$;
+		return -10;
+	}
+	.@r = callfunc("F_WT_LimitTake", @wt_rk$[.@i], @wt_rp[.@i], 1, 1);
+	if (.@r != 1) {
+		if (.@r == 0 || .@r == -5)
+			callfunc "F_WT_Log", "REFUSE", "TREE_" + @wt_rk$[.@i], 0, 0, 0, 0, "P" + @wt_rp[.@i], "limit=" + .@r;
+		return .@r;
+	}
+	callfunc "F_WT_GiveBundle", @wt_rb$[.@i], @wt_rc[.@i], @wt_rz[.@i], "TREE_" + @wt_rk$[.@i], "period=" + @wt_rp[.@i];
+	return 1;
+}
+
+//------------------------------------------------------------
+// 트리 대화 (트리 NPC 와 Event Hub 가 같이 쓴다)
+//------------------------------------------------------------
+function	script	F_WT_TreeStatusMes	{
+	.@w = callfunc("F_WT_Week");
+	.@mine = callfunc("F_WT_MyContrib", -1);
+	.@total = callfunc("F_WT_ServerContrib", -1);
+	mes needtr("내 누적 기부 : ^0055FF", "My total donations : ^0055FF") + callfunc("F_InsertComma", .@mine) + "^000000" + ((.@mine >= 1000) ? needtr(" (최종 단계 달성)", " (final stage reached)") : "");
+	if (.@w >= 0)
+		mes needtr("이번 주 내 기부 : ^0055FF", "My donations this week : ^0055FF") + callfunc("F_WT_MyContrib", .@w) + "^000000" + needtr(" (주간 보상 조건 30)", " (weekly reward needs 30)");
+	if ($NEED_WT_GOAL_TOTAL > 0)
+		mes needtr("전체 트리 : ^0055FF", "Server tree : ^0055FF") + callfunc("F_InsertComma", .@total) + " / " + callfunc("F_InsertComma", $NEED_WT_GOAL_TOTAL) + "^000000 (" + (.@total * 100 / $NEED_WT_GOAL_TOTAL) + "%)";
+	if (.@w >= 0 && $NEED_WT_GOAL_WEEK > 0) {
+		.@wt = callfunc("F_WT_ServerContrib", .@w);
+		mes needtr("이번 주 트리 : ^0055FF", "This week's tree : ^0055FF") + callfunc("F_InsertComma", .@wt) + " / " + callfunc("F_InsertComma", $NEED_WT_GOAL_WEEK) + "^000000 (" + (.@wt * 100 / $NEED_WT_GOAL_WEEK) + "%)";
+	}
+	mes needtr("가진 크리스마스 장식 : ^0055FF", "Christmas Ornaments held : ^0055FF") + countitem(callfunc("F_WT_Orn")) + "^000000";
+	return;
+}
+
+function	script	F_WT_TreeTalk	{
+	.@n$ = needtr("[크리스마스 트리]", "[Christmas Tree]");
+	.@open = callfunc("F_WT_Open", "CLAIM");
+	if (.@open != 1) {
+		mes .@n$;
+		callfunc "F_WT_ClosedMes", .@open;
+		close;
+	}
+	while (1) {
+		mes .@n$;
+		mes needtr("반짝이는 트리에 장식을 달아 모두의 소원을 모아요.", "Hang ornaments on the shining tree to gather everyone's wishes.");
+		callfunc "F_WT_TreeStatusMes";
+		next;
+		.@sel = select(
+			needtr("장식 기부하기", "Donate ornaments"),
+			needtr("보상 받기", "Claim rewards"),
+			needtr("단계 보상 안내", "Reward list"),
+			needtr("그만두기", "Leave"));
+		if (.@sel == 1)
+			callsub S_Donate;
+		else if (.@sel == 2)
+			callsub S_Claim;
+		else if (.@sel == 3)
+			callsub S_Info;
+		else
+			close;
+	}
+	end;
+
+S_Donate:
+	.@n$ = needtr("[크리스마스 트리]", "[Christmas Tree]");
+	mes .@n$;
+	.@r = callfunc("F_WT_Open", "TREE");
+	if (.@r != 1) {
+		callfunc "F_WT_ClosedMes", .@r;
+		next;
+		return;
+	}
+	.@orn = callfunc("F_WT_Orn");
+	.@have = countitem(.@orn);
+	if (.@have < 1) {
+		mes needtr("^FF0000크리스마스 장식이 없어요.^000000", "^FF0000You have no Christmas Ornaments.^000000");
+		mes needtr("사냥, 기념 던전, 전장, 미니게임, 보스에서 얻을 수 있어요.", "Get them from hunting, memorial dungeons, battlegrounds, the minigame and the boss.");
+		next;
+		return;
+	}
+	.@w = callfunc("F_WT_Week");
+	.@wt = callfunc("F_WT_ServerContrib", .@w);
+	if ($NEED_WT_GOAL_WEEK > 0 && .@wt >= $NEED_WT_GOAL_WEEK) {
+		mes needtr("^FF6600이번 주 트리 목표는 이미 100% 예요.^000000", "^FF6600This week's tree goal is already 100%.^000000");
+		mes needtr("더 기부해도 다음 주로 넘어가지 않아요. 전체 누적과 개인 누적에는 그대로 더해져요.", "Extra donations do not carry over to next week, but still count for the server total and your personal total.");
+	}
+	if (callfunc("F_WT_MyContrib", -1) >= 1000)
+		mes needtr("^999999개인 1000 이후에는 추가 보상이 없어요. 기부는 계속 할 수 있어요.^000000", "^999999No extra personal rewards after 1000. You can keep donating.^000000");
+	mes needtr("몇 개를 달까요? (가진 장식 ", "How many will you hang? (you have ") + .@have + ")";
+	next;
+	.@s = select("1", "10", "100", needtr("전부 (", "All (") + .@have + ")", needtr("직접 입력", "Enter a number"), needtr("취소", "Cancel"));
+	if (.@s == 6)
+		return;
+	if (.@s == 5) {
+		mes .@n$;
+		mes needtr("수량을 입력하세요. (0 = 취소)", "Enter an amount. (0 = cancel)");
+		next;
+		input .@want, 0, .@have;
+	}
+	else if (.@s == 4)
+		.@want = .@have;
+	else
+		setarray .@want, (.@s == 1) ? 1 : ((.@s == 2) ? 10 : 100);
+	if (.@want < 1)
+		return;
+	mes .@n$;
+	if (.@want > countitem(.@orn)) {
+		mes needtr("^FF0000장식이 모자라요.^000000", "^FF0000Not enough ornaments.^000000");
+		next;
+		return;
+	}
+	mes needtr("장식 ^0055FF", "Hang ^0055FF") + .@want + needtr("개^000000 를 달까요?", "^000000 ornaments?");
+	mes needtr("^999999기부한 장식은 돌려받을 수 없어요.^000000", "^999999Donated ornaments cannot be returned.^000000");
+	next;
+	if (select(needtr("단다", "Hang them"), needtr("그만둔다", "Cancel")) == 2)
+		return;
+	mes .@n$;
+	.@done = callfunc("F_WT_Donate", .@want);
+	if (.@done > 0) {
+		mes needtr("장식 ", "You hung ") + .@done + needtr("개를 달았어요. 고마워요!", " ornaments. Thank you!");
+		specialeffect2 EF_ANGEL2;
+	}
+	else if (.@done == -2)
+		mes needtr("^FF0000장식이 모자라요.^000000", "^FF0000Not enough ornaments.^000000");
+	else
+		callfunc "F_WT_ClosedMes", callfunc("F_WT_Open", "TREE");
+	next;
+	return;
+
+S_Claim:
+	.@n$ = needtr("[크리스마스 트리]", "[Christmas Tree]");
+	mes .@n$;
+	.@r = callfunc("F_WT_Open", "CLAIM");
+	if (.@r != 1) {
+		callfunc "F_WT_ClosedMes", .@r;
+		next;
+		return;
+	}
+	.@k = callfunc("F_WT_TreeClaimable");
+	if (.@k < 1) {
+		mes needtr("지금 받을 수 있는 보상이 없어요.", "There is nothing to claim right now.");
+		mes needtr("^999999전체 단계는 개인 누적 100, 주간 단계는 그 주 개인 30 이 필요해요.^000000", "^999999Server stages need 100 personal, weekly stages need 30 in that week.^000000");
+		next;
+		return;
+	}
+	mes needtr("받을 수 있는 보상 ^0055FF", "Rewards ready : ^0055FF") + .@k + needtr("^000000 개", "^000000");
+	for (.@i = 0; .@i < .@k && .@i < 8; .@i++)
+		mes "- " + @wt_rn$[.@i] + " : " + callfunc("F_WT_Bundle$", @wt_rb$[.@i], @wt_rc[.@i], @wt_rz[.@i]);
+	if (.@k > 8)
+		mes "...";
+	next;
+	if (select(needtr("모두 받기", "Claim all"), needtr("그만두기", "Cancel")) == 2)
+		return;
+	mes .@n$;
+	.@ok = 0;
+	for (.@i = 0; .@i < .@k; .@i++) {
+		.@r = callfunc("F_WT_TreeClaimOne", .@i);
+		if (.@r == 1) {
+			.@ok++;
+			mes "^0055FF" + @wt_rn$[.@i] + needtr("^000000 받음", "^000000 claimed");
+			continue;
+		}
+		mes "^FF0000" + @wt_rn$[.@i] + needtr(" 받지 못함^000000", " not claimed^000000");
+		if (.@r == -10) {
+			callfunc "F_WT_CanGiveMes", @wt_fail$;
+			break;
+		}
+		callfunc "F_WT_LimitMes", .@r;
+	}
+	if (.@ok > 0)
+		specialeffect2 EF_ANGEL2;
+	next;
+	return;
+
+S_Info:
+	.@n$ = needtr("[크리스마스 트리]", "[Christmas Tree]");
+	mes .@n$;
+	mes needtr("^0055FF개인 누적 보상^000000 (계정+IP 단계별 1회)", "^0055FFPersonal rewards^000000 (once per account+IP each)");
+	for (.@i = 0; .@i < 10; .@i++) {
+		callfunc "F_WT_PersonalDef", .@i;
+		mes " " + @wt_th + " : " + callfunc("F_WT_Bundle$", @wt_b$, @wt_cash, 0);
+	}
+	next;
+	mes .@n$;
+	mes needtr("^0055FF전체 목표^000000 (개인 누적 100 이상 수령)", "^0055FFServer goal^000000 (claim with 100 personal)");
+	mes needtr(" 20% 코인 10 / 60% 코인 20", " 20% 10 coins / 60% 20 coins");
+	mes needtr(" 40% EXP +50% 24시간 / 80% 일반 드롭 +50% 24시간", " 40% EXP +50% 24h / 80% item drop +50% 24h");
+	mes needtr(" 100% 특별 선물 + EXP / 드롭 +50% 48시간", " 100% special gift + EXP / drop +50% 48h");
+	mes needtr("^0055FF주간 목표^000000 (그 주 개인 30 이상)", "^0055FFWeekly goal^000000 (30 in that week)");
+	mes needtr(" 25% 코인5 / 50% 코인5 / 75% 코인10 / 100% 코인10", " 25% 5 / 50% 5 / 75% 10 / 100% 10 coins");
+	mes needtr("주간 목표는 매주 토요일 04:00 에 새로 시작해요. 초과분은 넘어가지 않아요.", "Weekly goals restart every Saturday 04:00 KST. Extra does not carry over.");
+	mes needtr("^FF0000수령 기한: 2027-02-06 04:00^000000", "^FF0000Claim deadline: 2027-02-06 04:00 KST^000000");
+	next;
+	return;
+}

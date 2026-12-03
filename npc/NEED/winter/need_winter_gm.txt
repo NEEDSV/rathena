@@ -1,0 +1,251 @@
+//============================================================
+// NEED 2026 겨울 축제 - GM 도구 (@wintergm, GM 60+)
+//============================================================
+//= 신규 웹 관리자 없음. 기존 bindatcmd 방식(@halloweengm / @eventhub 와 같은 형태).
+//= 모든 변경은 사유가 필수이고 need_winter_event_log 에 action GM_* 로 남는다 (GM 계정 / 캐릭터 / IP / 사유).
+//= 전체 데이터 초기화 기능과 자동 제재는 만들지 않는다. 시간 경계(PRE/ACTIVE/CLAIM/CLOSED)는 중단으로 우회할 수 없다.
+//=
+//=   @wintergm                                   상태 요약
+//=   @wintergm halt <대상> on|off <사유>         콘텐츠 긴급 중단 / 재개
+//=       대상: HUNT BURN SPECIAL COSTUME (C++ 효과) / TREE CLAIM SHOP MINI BOSS GIFT MD BG (스크립트)
+//=   @wintergm goal total|week <수량> <사유>     공동 목표 하향만 (상향 금지, 달성 단계는 그대로)
+//=   @wintergm burn                              버닝 대기열 보기
+//=   @wintergm burn tick                         버닝 즉시 맞추기
+//=   @wintergm burn cancel <id> <사유>           대기 / 정지 / 진행 버닝 취소
+//=   @wintergm boss                              오늘 회차 보기
+//=   @wintergm boss cancel <사유>                지금 회차 취소 (보상 / 횟수 없음)
+//=   @wintergm look <계정ID>                     기여 / 한도 / 보스 / 최근 로그
+//=   @wintergm big [시간]                        최근 N시간 사냥 획득 상위 10 계정 (이상 획득 확인, 제재 없음)
+//=   @wintergm contrib <계정ID> <주차> <증감> <사유>   기부 누적 수동 보정 (장애 대사 결과만)
+//=   @wintergm release <계정ID> <상품> <기간> <사유>   계정 한도 1 되돌리기 (지급되지 않은 것이 확인된 건만)
+//=   @wintergm testclock <초>                    테스트 시계 오프셋 (need_winter_test_clock 켠 테스트 서버만)
+//= 아이템 직접 지급 / 회수는 기존 @item / @delitem (기존 GM 로그) 을 쓰고, 여기서는 기록만 남긴다:
+//=   @wintergm note <사유>                       감사 로그 메모
+//============================================================
+
+-	script	WinterGM#wt26	-1,{
+	end;
+
+OnInit:
+	bindatcmd "wintergm", strnpcinfo(3) + "::OnCmd", 60, 60;
+	end;
+
+OnCmd:
+	if (getgmlevel() < 60)
+		end;
+	.@n = .@atcmd_numparameters;
+	copyarray .@p$[0], .@atcmd_parameters$[0], .@n;
+	.@c$ = (.@n > 0) ? .@p$[0] : "";
+	// 사유 = k 번째 인자부터 끝까지 (callsub 는 변수 범위가 달라 여기서 미리 만든다)
+	for (.@i = .@n - 1; .@i >= 0; .@i--)
+		.@rest$[.@i] = .@p$[.@i] + ((.@i + 1 < .@n) ? " " + .@rest$[.@i + 1] : "");
+
+	if (.@c$ == "") {
+		.@now = needwinterclock(0);
+		dispbottom "[겨울 GM] phase " + needwinterclock(1) + " / special " + needwinterclock(2) + " / ready " + $NEED_WT_READY + " / enable " + getbattleflag("need_winter_enable") + " / epoch " + .@now;
+		if (getbattleflag("need_winter_test_clock"))
+			dispbottom "[겨울 GM] 테스트 시계 켜짐: offset " + $NEED_WT_TEST_OFFSET + " s";
+		if ($NEED_HALLOWEEN_EVENT_ON)
+			dispbottom "[겨울 GM] 경고: 할로윈이 켜져 있어 겨울은 OFF 입니다.";
+		.@h$ = "";
+		setarray .@ks$[0], "HUNT", "BURN", "SPECIAL", "COSTUME", "TREE", "CLAIM", "SHOP", "MINI", "BOSS", "GIFT", "MD", "BG";
+		for (.@i = 0; .@i < getarraysize(.@ks$); .@i++)
+			if (getd("$NEED_WT_HALT_" + .@ks$[.@i]))
+				.@h$ += .@ks$[.@i] + " ";
+		dispbottom "[겨울 GM] 중단: " + ((.@h$ == "") ? "없음" : .@h$);
+		dispbottom "[겨울 GM] 목표 전체 " + $NEED_WT_GOAL_TOTAL + " / 주간 " + $NEED_WT_GOAL_WEEK + " / 서버 누적 " + callfunc("F_WT_ServerContrib", -1) + " / 이번 주(" + callfunc("F_WT_Week") + ") " + callfunc("F_WT_ServerContrib", callfunc("F_WT_Week"));
+		dispbottom "[겨울 GM] " + callfunc("F_WT_BurnStatus$") + " (CB exp " + $NEED_WT_CB_EXP + " drop " + $NEED_WT_CB_DROP + " end " + $NEED_WT_CB_END + ")";
+		dispbottom "[겨울 GM] 보스 상태 " + getvariableofnpc(.state, "WinterBoss#wt26") + " 회차 " + getvariableofnpc(.rk, "WinterBoss#wt26") + " / 상점 추가 품목 " + $NEED_WT_SHOP_EXTRA_ON;
+		end;
+	}
+
+	if (.@c$ == "halt") {
+		.@k$ = (.@n > 1) ? strtoupper(.@p$[1]) : "";
+		.@v$ = (.@n > 2) ? .@p$[2] : "";
+		.@why$ = .@rest$[3];
+		setarray .@ks$[0], "HUNT", "BURN", "SPECIAL", "COSTUME", "TREE", "CLAIM", "SHOP", "MINI", "BOSS", "GIFT", "MD", "BG";
+		if (inarray(.@ks$, .@k$) < 0 || (.@v$ != "on" && .@v$ != "off") || .@why$ == "") {
+			dispbottom "사용법: @wintergm halt <HUNT|BURN|SPECIAL|COSTUME|TREE|CLAIM|SHOP|MINI|BOSS|GIFT|MD|BG> on|off <사유>";
+			end;
+		}
+		setd "$NEED_WT_HALT_" + .@k$, (.@v$ == "on") ? 1 : 0;
+		callfunc "F_WT_Log", "GM_HALT", .@k$, 0, 0, 0, 0, .@v$, .@why$;
+		dispbottom "[겨울 GM] " + .@k$ + " 중단 " + .@v$ + " (사유 기록됨)";
+		end;
+	}
+
+	if (.@c$ == "goal") {
+		.@k$ = (.@n > 1) ? .@p$[1] : "";
+		.@v = (.@n > 2) ? atoi(.@p$[2]) : 0;
+		.@why$ = .@rest$[3];
+		if ((.@k$ != "total" && .@k$ != "week") || .@v < 1 || .@why$ == "") {
+			dispbottom "사용법: @wintergm goal total|week <수량> <사유>   (하향만 가능)";
+			end;
+		}
+		.@old = (.@k$ == "total") ? $NEED_WT_GOAL_TOTAL : $NEED_WT_GOAL_WEEK;
+		if (.@v >= .@old) {
+			dispbottom "[겨울 GM] 상향 / 같은 값은 금지입니다 (D-13). 지금 " + .@old;
+			end;
+		}
+		if (.@k$ == "total")
+			$NEED_WT_GOAL_TOTAL = .@v;
+		else
+			$NEED_WT_GOAL_WEEK = .@v;
+		callfunc "F_WT_Log", "GM_GOAL", .@k$, 0, 0, 0, 0, .@old + "->" + .@v, .@why$;
+		callfunc "F_WT_TreeMilestones", callfunc("F_WT_Week");
+		dispbottom "[겨울 GM] " + .@k$ + " 목표 " + .@old + " -> " + .@v + " (이미 달성한 단계는 그대로, 새로 넘은 단계만 처리)";
+		end;
+	}
+
+	if (.@c$ == "burn") {
+		.@k$ = (.@n > 1) ? .@p$[1] : "";
+		if (.@k$ == "tick") {
+			donpcevent "WinterBurn#wt26::OnTick";
+			callfunc "F_WT_Log", "GM_BURN", "TICK", 0, 0, 0, 0, "", "";
+			dispbottom "[겨울 GM] 버닝 맞추기 실행";
+			end;
+		}
+		if (.@k$ == "cancel") {
+			.@id = (.@n > 2) ? atoi(.@p$[2]) : 0;
+			.@why$ = .@rest$[3];
+			if (.@id < 1 || .@why$ == "") {
+				dispbottom "사용법: @wintergm burn cancel <id> <사유>";
+				end;
+			}
+			query_sql("UPDATE `need_winter_burn` SET `state`='C',`finished_epoch`=" + needwinterclock(0) + ",`note`=LEFT('" + escape_sql(.@why$) + "', 60) WHERE `id`=" + .@id + " AND `state` IN ('Q','R','P')");
+			query_sql("SELECT ROW_COUNT()", .@r);
+			callfunc "F_WT_Log", "GM_BURN", "CANCEL", 0, 0, 0, 0, "B" + .@id, .@why$;
+			donpcevent "WinterBurn#wt26::OnTick";
+			dispbottom "[겨울 GM] 버닝 " + .@id + " 취소 " + ((.@r == 1) ? "완료" : "대상 없음");
+			end;
+		}
+		.@rows = query_sql("SELECT `id`,`stage`,`exp_pct`,`drop_pct`,`state`,`remaining_sec`,`ends_epoch` FROM `need_winter_burn` ORDER BY `id`", .@id, .@st, .@e, .@d, .@s$, .@rem, .@en);
+		dispbottom "[겨울 GM] 버닝 " + .@rows + "건 (now " + needwinterclock(0) + ")";
+		for (.@i = 0; .@i < .@rows; .@i++)
+			dispbottom "  #" + .@id[.@i] + " " + .@st[.@i] + "% exp" + .@e[.@i] + " drop" + .@d[.@i] + " " + .@s$[.@i] + " rem " + .@rem[.@i] + " end " + .@en[.@i];
+		end;
+	}
+
+	if (.@c$ == "boss") {
+		.@k$ = (.@n > 1) ? .@p$[1] : "";
+		if (.@k$ == "cancel") {
+			.@why$ = .@rest$[2];
+			if (.@why$ == "") {
+				dispbottom "사용법: @wintergm boss cancel <사유>";
+				end;
+			}
+			callfunc "F_WT_Log", "GM_BOSS", "CANCEL", 0, 0, 0, 0, "R" + getvariableofnpc(.rk, "WinterBoss#wt26"), .@why$;
+			donpcevent "WinterBoss#wt26::OnGMCancel";
+			dispbottom "[겨울 GM] 지금 회차 취소 요청";
+			end;
+		}
+		.@day = callfunc("F_WT_Day");
+		dispbottom "[겨울 GM] 논리일 " + .@day + " 보스날 " + callfunc("F_WT_BossIsDay", .@day);
+		.@rows = query_sql("SELECT `round_key`,`boss`,`state`,`entrants`,`effective`,`max_hp`,`eligible`,`note` FROM `need_winter_boss_round` WHERE `day`=" + .@day + " ORDER BY `round_key`", .@rk, .@b, .@s$, .@en, .@ef, .@hp, .@el, .@nt$);
+		for (.@i = 0; .@i < .@rows; .@i++)
+			dispbottom "  R" + .@rk[.@i] + " boss" + .@b[.@i] + " " + .@s$[.@i] + " 참가 " + .@en[.@i] + " 유효 " + .@ef[.@i] + " HP " + .@hp[.@i] + " 자격 " + .@el[.@i] + " " + .@nt$[.@i];
+		end;
+	}
+
+	if (.@c$ == "look") {
+		.@aid = (.@n > 1) ? atoi(.@p$[1]) : 0;
+		if (.@aid < 1) {
+			dispbottom "사용법: @wintergm look <계정ID>";
+			end;
+		}
+		.@rows = query_sql("SELECT `week`,`amount` FROM `need_winter_contrib` WHERE `account_id`=" + .@aid + " ORDER BY `week`", .@w, .@a);
+		.@t$ = "";
+		.@sum = 0;
+		for (.@i = 0; .@i < .@rows; .@i++) {
+			.@t$ += "W" + .@w[.@i] + "=" + .@a[.@i] + " ";
+			.@sum += .@a[.@i];
+		}
+		dispbottom "[겨울 GM] 계정 " + .@aid + " 기부 합 " + .@sum + " (" + .@t$ + ")";
+		.@rows = query_sql("SELECT `scope`,`subject`,`product`,`period_key`,`used` FROM `need_chuseok_exchange_limit` WHERE `event_id`=202612 AND `scope`='ACCOUNT' AND `subject`='" + .@aid + "' ORDER BY `product`,`period_key` LIMIT 30", .@sc$, .@su$, .@pr$, .@pk, .@u);
+		for (.@i = 0; .@i < .@rows; .@i++)
+			dispbottom "  한도 " + .@pr$[.@i] + " P" + .@pk[.@i] + " = " + .@u[.@i];
+		.@rows = query_sql("SELECT `round_key`,`char_id`,`damage`,`active_sec`,`eligible`,`seq`,`rewarded`,`reason` FROM `need_winter_boss_part` WHERE `account_id`=" + .@aid + " ORDER BY `round_key` DESC LIMIT 6", .@rk, .@cid, .@dm, .@ac, .@el, .@sq, .@rw, .@rs$);
+		for (.@i = 0; .@i < .@rows; .@i++)
+			dispbottom "  보스 R" + .@rk[.@i] + " c" + .@cid[.@i] + " dmg " + .@dm[.@i] + " act " + .@ac[.@i] + " " + .@rs$[.@i] + " seq " + .@sq[.@i] + " paid " + .@rw[.@i];
+		.@rows = query_sql("SELECT `time`,`action`,`source`,`item_id`,`amount`,`cash`,`reference_id` FROM `need_winter_event_log` WHERE `account_id`=" + .@aid + " ORDER BY `id` DESC LIMIT 8", .@tm$, .@ac$, .@so$, .@it, .@am, .@ca, .@re$);
+		for (.@i = 0; .@i < .@rows; .@i++)
+			dispbottom "  로그 " + .@tm$[.@i] + " " + .@ac$[.@i] + " " + .@so$[.@i] + " " + .@it[.@i] + " x" + .@am[.@i] + " cash " + .@ca[.@i] + " " + .@re$[.@i];
+		callfunc "F_WT_Log", "GM_LOOK", "LOOKUP", 0, 0, 0, 0, "A" + .@aid, "";
+		end;
+	}
+
+	if (.@c$ == "big") {
+		.@h = (.@n > 1) ? atoi(.@p$[1]) : 24;
+		if (.@h < 1 || .@h > 720)
+			.@h = 24;
+		.@rows = query_sql("SELECT `account_id`,SUM(`amount`) AS s FROM `need_winter_event_log` WHERE `source`='HUNT' AND `action`='GRANT' AND `epoch`>=" + (needwinterclock(0) - .@h * 3600) + " GROUP BY `account_id` ORDER BY s DESC LIMIT 10", .@aid, .@s);
+		dispbottom "[겨울 GM] 최근 " + .@h + "시간 사냥 획득 상위 (확인용, 자동 제재 없음)";
+		for (.@i = 0; .@i < .@rows; .@i++)
+			dispbottom "  " + (.@i + 1) + ". 계정 " + .@aid[.@i] + " : " + .@s[.@i];
+		end;
+	}
+
+	if (.@c$ == "contrib") {
+		.@aid = (.@n > 1) ? atoi(.@p$[1]) : 0;
+		.@w = (.@n > 2) ? atoi(.@p$[2]) : -1;
+		.@d = (.@n > 3) ? atoi(.@p$[3]) : 0;
+		.@why$ = .@rest$[4];
+		if (.@aid < 1 || .@w < 0 || .@w > 5 || .@d == 0 || .@why$ == "") {
+			dispbottom "사용법: @wintergm contrib <계정ID> <주차0~5> <증감> <사유>   (장애 대사로 확인된 차이만)";
+			end;
+		}
+		query_sql("SELECT IFNULL(SUM(`amount`),0) FROM `need_winter_contrib` WHERE `account_id`=" + .@aid + " AND `week`=" + .@w, .@cur);
+		if (.@cur + .@d < 0) {
+			dispbottom "[겨울 GM] 음수가 됩니다. 지금 " + .@cur;
+			end;
+		}
+		query_sql("INSERT INTO `need_winter_contrib` (`account_id`,`week`,`amount`) VALUES (" + .@aid + "," + .@w + "," + ((.@d > 0) ? .@d : 0) + "),(0," + .@w + "," + ((.@d > 0) ? .@d : 0) + ") ON DUPLICATE KEY UPDATE `amount`=`amount`+(" + .@d + ")");
+		callfunc "F_WT_Log", "GM_CONTRIB", "FIX", 0, .@d, 0, 0, "A" + .@aid + "_W" + .@w, .@why$;
+		callfunc "F_WT_TreeMilestones", .@w;
+		dispbottom "[겨울 GM] 계정 " + .@aid + " W" + .@w + " " + .@cur + " -> " + (.@cur + .@d) + " (서버 누적도 같이 보정)";
+		end;
+	}
+
+	if (.@c$ == "release") {
+		.@aid = (.@n > 1) ? atoi(.@p$[1]) : 0;
+		.@pr$ = (.@n > 2) ? .@p$[2] : "";
+		.@pk = (.@n > 3) ? atoi(.@p$[3]) : -1;
+		.@why$ = .@rest$[4];
+		if (.@aid < 1 || .@pr$ == "" || .@pk < 0 || .@why$ == "") {
+			dispbottom "사용법: @wintergm release <계정ID> <상품> <기간> <사유>   (미지급 확인된 건만, IP 한도는 계정 IP 를 모르면 그대로)";
+			end;
+		}
+		callfunc "F_NEED_Chuseok_LimitRelease", "ACCOUNT", "" + .@aid, .@pr$, .@pk, 1, 202612;
+		callfunc "F_WT_Log", "GM_RELEASE", .@pr$, 0, 0, 0, 0, "A" + .@aid + "_P" + .@pk, .@why$;
+		dispbottom "[겨울 GM] 계정 " + .@aid + " " + .@pr$ + " P" + .@pk + " 한도 1 되돌림";
+		end;
+	}
+
+	if (.@c$ == "testclock") {
+		if (!getbattleflag("need_winter_test_clock")) {
+			dispbottom "[겨울 GM] need_winter_test_clock 이 꺼져 있습니다 (운영 서버에서는 쓰지 않습니다).";
+			end;
+		}
+		.@off = (.@n > 1) ? atoi(.@p$[1]) : 0;
+		$NEED_WT_TEST_OFFSET = .@off;
+		callfunc "F_WT_Log", "GM_TESTCLOCK", "TEST", 0, 0, 0, 0, "", "offset=" + .@off;
+		donpcevent "WinterBurn#wt26::OnTick";
+		callfunc "F_WT_TownSync";
+		dispbottom "[겨울 GM] 테스트 시계 offset " + .@off + " -> epoch " + needwinterclock(0) + " phase " + needwinterclock(1) + " special " + needwinterclock(2);
+		end;
+	}
+
+	if (.@c$ == "note") {
+		.@why$ = .@rest$[1];
+		if (.@why$ == "") {
+			dispbottom "사용법: @wintergm note <사유>";
+			end;
+		}
+		callfunc "F_WT_Log", "GM_NOTE", "NOTE", 0, 0, 0, 0, "", .@why$;
+		dispbottom "[겨울 GM] 기록됨";
+		end;
+	}
+
+	dispbottom "[겨울 GM] 알 수 없는 명령. halt / goal / burn / boss / look / big / contrib / release / testclock / note";
+	end;
+}

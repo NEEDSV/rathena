@@ -885,6 +885,29 @@ struct Battle_Config
 	int32 need_halloween_hunt_enable;
 	int32 need_halloween_candy_enable;
 	int32 need_halloween_candy_rate;
+	// NEED Winter Festival 2026
+	int32 need_winter_enable;
+	int32 need_winter_test_clock;
+	int32 need_winter_active_start;
+	int32 need_winter_claim_start;
+	int32 need_winter_closed_at;
+	int32 need_winter_xmas_start;
+	int32 need_winter_xmas_end;
+	int32 need_winter_newyear_start;
+	int32 need_winter_newyear_end;
+	int32 need_winter_coin_item_id;
+	int32 need_winter_ornament_item_id;
+	int32 need_winter_coin_rate;
+	int32 need_winter_ornament_rate;
+	int32 need_winter_hunt_level_difference;
+	int32 need_winter_special_currency_rate;
+	int32 need_winter_special_exp_bonus;
+	int32 need_winter_special_drop_bonus;
+	int32 need_winter_costume_first_id;
+	int32 need_winter_costume_last_id;
+	int32 need_winter_costume_drop_rate;
+	int32 need_winter_boss_instance_id;
+	int32 need_winter_log_enable;
 	// NEED summer event fishing system (stage 1: technical validation)
 	int32 need_summer_fishing_enable;
 	int32 need_summer_fishing_debug;

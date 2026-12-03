@@ -262,6 +262,11 @@ function	script	F_NEED_BG3P3_MatchRewards	{
 	.@ws = getarg(4);
 	.@te = getarg(5);
 	.@held = getarg(6);
+	// NEED 2026 겨울 축제 (D-02/D-20): 경기 아이템 목록만 경기 완료 시각(.@te)의 3:3 규칙 버전으로 고른다 (버전 0~2 는 비어 있음).
+	.@iv3 = callfunc("F_NEED_BG3P3_RuleVer", .@te);
+	// 버전 3 (겨울) 의 겨울 재화는 겨울이 실제로 열려 있을 때만 (OFF / 준비 안 됨 / @wintergm halt BG 이면 버전 2 와 같은 빈 목록).
+	if (.@iv3 == 3 && callfunc("F_WT_Open", "BG") != 1)
+		.@iv3 = 2;
 	setarray .@o[0], 0, 1, 2, 3, 4, 5;
 	for (.@a = 0; .@a < 5; .@a++)
 		for (.@b = 0; .@b < 5 - .@a; .@b++)
@@ -276,7 +281,7 @@ function	script	F_NEED_BG3P3_MatchRewards	{
 				continue;
 			.@out = $@NBG3P3_MR_OUT[.@k];
 			.@j = (.@out == 1) ? 0 : ((.@out == 2) ? 1 : 2);
-			if (callfunc("F_NEED_BG3P3_ItemTicket", .@ws, $@NBG3P3_MR_AID[.@k], "MITEM", "" + .@pk, 0, $@NBG3P3_MR_CID[.@k], 6, $@NBG3R_F$[.@v3 * 9 + .@j]) < 0)
+			if (callfunc("F_NEED_BG3P3_ItemTicket", .@ws, $@NBG3P3_MR_AID[.@k], "MITEM", "" + .@pk, 0, $@NBG3P3_MR_CID[.@k], 6, $@NBG3R_F$[.@iv3 * 9 + .@j]) < 0)
 				return -1;
 		}
 	}

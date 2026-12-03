@@ -1,0 +1,543 @@
+//============================================================
+// NEED 2026 겨울 축제 - 겨울의 침략자 (공용 보스 D-17 B / D-18 A / P-6 D)
+//============================================================
+//= 일정: 16일(12/19,20,24,25,26,27,31, 1/1,2,3,9,10,16,17,23,24) x 13:00 / 20:00 / 23:00 KST = 48회.
+//=   날마다 하티 / 폭풍의 기사 / 크툴라낙스 순서를 한 번 정해 need_winter_boss_day 에 저장(재시작해도 다시 뽑지 않음).
+//=   회차 10분 전 공지, 5분 전 입장 시작, 정각 입장 마감 + 보스 등장, 전투 15분.
+//= 인스턴스: '겨울의 침략자' (db/import/instance_db.yml Id 1034), 공용(IM_NONE), 기반 맵 xmas_fild01, NoNpc.
+//=   원본 맵 / NPC / 몬스터는 그대로. 인스턴스에는 몹 스폰이 복사되지 않는다(map_addinstancemap).
+//=   아레나 중심 89,92 (49x49 전부 통행), 안전 구역 107,132 / 57,68 / 121,109 (조사 보고 BFS 검증).
+//= 입장: Lv175+, 무료, 파티 불필요. 회차마다 계정 1캐릭터(캐릭터 변경 불가), 같은 IP 는 1계정(가족 예외).
+//=   마감 뒤 신규 입장 불가, 이미 들어온 캐릭터의 재입장(재접속)은 허용.
+//= HP: 마감 순간 인스턴스 맵에 실제로 있는 참가자 수(유효 인원)로 한 번만 정한다. 전투 중 재산정 없음.
+//=   최대 HP = 기본 HP x (100 + 증가% x max(0, 유효 인원 - 기본 인원)) / 100.  (값은 PROVISIONAL, 아래 OnInit)
+//= 사망: 10초 뒤 안전 구역에서 HP/SP 100% 부활, 3초 보호(기존 워프 무적 invincible_time, 공격/스킬/이동 시 해제).
+//=   횟수 제한 / 사망 페널티 없음, 기여 유지.
+//= 기여(D-18): 실제 물리/마법 피해 + 소유자 귀속 소환체 피해만(C++ 원장, mob_log_damage). 회복/탱킹/버프 점수 없음.
+//=   자격 = 피해 >= 최대 HP 의 0.3% 그리고 피해를 준 5초 구간 합 >= 실제 전투 시간의 30%. (둘 다 PROVISIONAL)
+//= 보상(처치 회차만): 그날 자격 확정 순번 1 = 코인 20 / 장식 10 / 캐시 5000, 2·3 = 10 / 5 / 5000. 일 최대 3회.
+//=   순번 = max(그날 이 계정의 순번 수, 그날 이 IP 의 순번 수(가족이면 생략)) + 1, 3 을 넘으면 순번 없음(daily_max).
+//=   정산 때 순번을 정하고 접속 중이면 바로 지급, 아니면 루돌프에게 2027-02-06 04:00 전까지 수령.
+//=   지급은 UPDATE ... SET rewarded=1 WHERE rewarded=0 의 ROW_COUNT 가 1 일 때만(중복 지급 방지).
+//= 실패(15분 초과) / 미기여 / 취소는 횟수를 쓰지 않는다. 서버 재시작 때 열린 회차는 취소(C)로 닫는다.
+//============================================================
+
+// 보스 날짜인가. getarg(0) 겨울 논리일
+function	script	F_WT_BossIsDay	{
+	setarray .@d[0], 20806, 20807, 20811, 20812, 20813, 20814, 20818, 20819, 20820, 20821, 20827, 20828, 20834, 20835, 20841, 20842;
+	for (.@i = 0; .@i < getarraysize(.@d); .@i++)
+		if (.@d[.@i] == getarg(0))
+			return 1;
+	return 0;
+}
+
+// 회차 정각 epoch. getarg: 0 논리일 / 1 슬롯(1~3)
+function	script	F_WT_BossSlotAt	{
+	setarray .@off[1], 32400, 57600, 68400;	// 04:00 기준 +9h(13:00) / +16h(20:00) / +19h(23:00)
+	return getarg(0) * 86400 - 18000 + .@off[getarg(1)];
+}
+
+// 보스 번호(1~3) -> 몹 ID / 이름
+function	script	F_WT_BossMob	{
+	setarray .@m[1], 31901, 31902, 31903;
+	return .@m[getarg(0)];
+}
+function	script	F_WT_BossName$	{
+	if (getarg(0) == 1) return needtr("하티", "Hati");
+	if (getarg(0) == 2) return needtr("폭풍의 기사", "Stormy Knight");
+	return needtr("크툴라낙스", "Ktullanux");
+}
+
+// 그날 순서 "213" (없으면 정해서 저장). 한 번 정한 순서는 바꾸지 않는다.
+function	script	F_WT_BossOrder$	{
+	.@day = getarg(0);
+	.@o$ = "";
+	if (query_sql("SELECT `boss_order` FROM `need_winter_boss_day` WHERE `day`=" + .@day, .@o$) > 0)
+		return .@o$;
+	setarray .@p$[0], "123", "132", "213", "231", "312", "321";
+	.@pick$ = .@p$[rand(6)];
+	query_sql("INSERT IGNORE INTO `need_winter_boss_day` (`day`,`boss_order`,`created_epoch`) VALUES (" + .@day + ",'" + .@pick$ + "'," + needwinterclock(0) + ")");
+	query_sql("SELECT `boss_order` FROM `need_winter_boss_day` WHERE `day`=" + .@day, .@o$);
+	callfunc "F_WT_Log", "BOSS", "ORDER", 0, 0, 0, 0, "D" + .@day, "order=" + .@o$;
+	return .@o$;
+}
+
+// 보상 묶음. getarg(0) 순번 -> @wb_b$ / @wb_cash
+function	script	F_WT_BossBundle	{
+	if (getarg(0) == 1)
+		@wb_b$ = callfunc("F_WT_Coin") + ":20," + callfunc("F_WT_Orn") + ":10";
+	else
+		@wb_b$ = callfunc("F_WT_Coin") + ":10," + callfunc("F_WT_Orn") + ":5";
+	@wb_cash = 5000;
+	return;
+}
+
+// 지급 하나 (첨부된 플레이어, 이 계정의 행). getarg: 0 round_key / 1 char_id. 반환 1 지급 / 0 없음 / -10 칸 부족
+function	script	F_WT_BossPay	{
+	.@rk = getarg(0);
+	.@cid = getarg(1);
+	if (needwinterclock(1) == 4 || needwinterclock(1) == 0)
+		return 0;
+	if (query_sql("SELECT `seq` FROM `need_winter_boss_part` WHERE `round_key`=" + .@rk + " AND `char_id`=" + .@cid + " AND `account_id`=" + getcharid(3) + " AND `seq`>0 AND `rewarded`=0", .@seq) < 1)
+		return 0;
+	callfunc "F_WT_BossBundle", .@seq;
+	.@why$ = callfunc("F_WT_CanGive$", @wb_b$, @wb_cash, 0);
+	if (.@why$ != "") {
+		@wt_fail$ = .@why$;
+		return -10;
+	}
+	query_sql("UPDATE `need_winter_boss_part` SET `rewarded`=1,`rewarded_epoch`=" + needwinterclock(0) + " WHERE `round_key`=" + .@rk + " AND `char_id`=" + .@cid + " AND `rewarded`=0");
+	query_sql("SELECT ROW_COUNT()", .@n);
+	if (.@n != 1)
+		return 0;
+	callfunc "F_WT_GiveBundle", @wb_b$, @wb_cash, 0, "BOSS", "R" + .@rk + "_C" + .@cid + "_S" + .@seq;
+	dispbottom needtr("[겨울의 침략자] 오늘 ", "[Winter Invaders] Today's reward #") + .@seq + needtr("번째 보상을 받았습니다.", " received."), 0x66CCFF;
+	return 1;
+}
+
+// 정산 (보스 처치 직후, 플레이어 첨부 없이도 동작). getarg: 0 round_key / 1 gid / 2 max_hp / 3 fight_epoch
+function	script	F_WT_BossSettle	{
+	.@rk = getarg(0);
+	.@gid = getarg(1);
+	.@maxhp = getarg(2);
+	.@fa = getarg(3);
+	.@now = needwinterclock(0);
+	.@day = .@rk / 10;
+	.@secs = .@now - .@fa;
+	if (.@secs < 1)
+		.@secs = 1;
+	.@mindmg = .@maxhp * $NEED_WT_BOSS_MIN_DMG_BP / 10000;
+	.@minact = .@secs * $NEED_WT_BOSS_MIN_ACT_PCT / 100;
+
+	// C++ 피해 원장 -> 참가 행
+	.@n = needwinterboss(.@gid, 1);
+	for (.@i = 0; .@i < .@n; .@i++)
+		query_sql("UPDATE `need_winter_boss_part` SET `damage`=" + $@wt_dmg[.@i] + ",`active_sec`=" + $@wt_act[.@i] + " WHERE `round_key`=" + .@rk + " AND `char_id`=" + $@wt_cid[.@i]);
+	needwinterboss .@gid, 2;
+
+	// 자격 판정과 순번 (char_id 순서로 결정적)
+	.@rows = query_sql("SELECT `char_id`,`account_id`,`ip`,`family`,`damage`,`active_sec` FROM `need_winter_boss_part` WHERE `round_key`=" + .@rk + " ORDER BY `char_id`", .@cid, .@aid, .@ip$, .@fam, .@dmg, .@act);
+	.@elig = 0;
+	for (.@i = 0; .@i < .@rows; .@i++) {
+		.@ok = 0;
+		if (.@dmg[.@i] < .@mindmg)
+			.@why$ = "low_damage";
+		else if (.@act[.@i] < .@minact)
+			.@why$ = "low_activity";
+		else {
+			.@ok = 1;
+			.@why$ = "ok";
+		}
+		.@seq = 0;
+		if (.@ok) {
+			.@elig++;
+			query_sql("SELECT COUNT(*) FROM `need_winter_boss_part` WHERE `account_id`=" + .@aid[.@i] + " AND `day`=" + .@day + " AND `seq`>0", .@ca);
+			.@ci = 0;
+			if (!.@fam[.@i])
+				query_sql("SELECT COUNT(*) FROM `need_winter_boss_part` WHERE `ip`='" + escape_sql(.@ip$[.@i]) + "' AND `day`=" + .@day + " AND `seq`>0", .@ci);
+			.@seq = ((.@ca > .@ci) ? .@ca : .@ci) + 1;
+			if (.@seq > 3) {
+				.@seq = 0;
+				.@why$ = "daily_max";
+			}
+		}
+		query_sql("UPDATE `need_winter_boss_part` SET `eligible`=" + .@ok + ",`seq`=" + .@seq + ",`reason`='" + .@why$ + "' WHERE `round_key`=" + .@rk + " AND `char_id`=" + .@cid[.@i]);
+		callfunc "F_WT_Log", "BOSS", "SETTLE", 0, 0, 0, 0, "R" + .@rk + "_C" + .@cid[.@i], "dmg=" + .@dmg[.@i] + " act=" + .@act[.@i] + " min=" + .@mindmg + "/" + .@minact + " " + .@why$ + " seq=" + .@seq;
+	}
+	query_sql("UPDATE `need_winter_boss_round` SET `state`='K',`end_epoch`=" + .@now + ",`eligible`=" + .@elig + " WHERE `round_key`=" + .@rk);
+
+	// 접속 중인 참가자에게 자격 안내 + 바로 지급
+	for (.@i = 0; .@i < .@rows; .@i++) {
+		if (!isloggedin(.@aid[.@i], .@cid[.@i]))
+			continue;
+		if (!attachrid(.@aid[.@i]))
+			continue;
+		query_sql("SELECT `eligible`,`seq`,`reason` FROM `need_winter_boss_part` WHERE `round_key`=" + .@rk + " AND `char_id`=" + .@cid[.@i], .@e, .@s, .@r$);
+		dispbottom needtr("[겨울의 침략자] 내 피해 ", "[Winter Invaders] My damage ") + callfunc("F_InsertComma", .@dmg[.@i]) + " / " + callfunc("F_InsertComma", .@mindmg) + needtr(", 활동 ", ", active ") + .@act[.@i] + "s / " + .@minact + "s", 0x66CCFF;
+		if (.@s > 0) {
+			.@p = callfunc("F_WT_BossPay", .@rk, .@cid[.@i]);
+			if (.@p == -10)
+				dispbottom needtr("[겨울의 침략자] 소지품 칸이 부족해 보상을 보관했어요. 루돌프에게 받으세요 (2/6 04:00 까지).", "[Winter Invaders] No inventory space: your reward is kept. Claim it from Rudolph (until Feb 6 04:00 KST)."), 0xFF9966;
+		}
+		else if (.@r$ == "daily_max")
+			dispbottom needtr("[겨울의 침략자] 자격 충족! 하지만 오늘 보상 3회를 이미 받았어요.", "[Winter Invaders] Qualified, but you already got 3 rewards today."), 0xFF9966;
+		else
+			dispbottom needtr("[겨울의 침략자] 이번 회차 보상 자격이 없어요 (", "[Winter Invaders] Not qualified this round (") + .@r$ + needtr("). 횟수는 쓰지 않았어요.", "). No count was used."), 0xFF9966;
+		detachrid;
+	}
+	return .@elig;
+}
+
+//------------------------------------------------------------
+// 회차 진행 (5초 주기)
+//------------------------------------------------------------
+-	script	WinterBoss#wt26	-1,{
+	end;
+
+OnInit:
+	// 잠정 수치 (PROVISIONAL, 운영 테스트 후 승인으로 확정). 이미 있으면 그대로.
+	if (!$NEED_WT_BOSS_HP) $NEED_WT_BOSS_HP = 3000000;
+	if (!$NEED_WT_BOSS_HP_FREE) $NEED_WT_BOSS_HP_FREE = 5;
+	if (!$NEED_WT_BOSS_HP_STEP) $NEED_WT_BOSS_HP_STEP = 10;
+	if (!$NEED_WT_BOSS_MIN_DMG_BP) $NEED_WT_BOSS_MIN_DMG_BP = 30;
+	if (!$NEED_WT_BOSS_MIN_ACT_PCT) $NEED_WT_BOSS_MIN_ACT_PCT = 30;
+	.state = 0;
+	.rk = 0;
+	.iid = 0;
+	.map$ = "";
+	.gid = 0;
+	if (!$NEED_WT_READY)
+		end;
+	// 재시작: 열려 있던 회차는 인스턴스가 없어졌으므로 취소로 닫는다 (보상 / 횟수 없음).
+	query_sql("UPDATE `need_winter_boss_round` SET `state`='C',`note`='server restart',`end_epoch`=" + needwinterclock(0) + " WHERE `state` IN ('O','F')");
+	query_sql("SELECT ROW_COUNT()", .@n);
+	if (.@n > 0)
+		callfunc "F_WT_Log", "BOSS", "CANCEL", 0, 0, 0, 0, "", "restart rows=" + .@n;
+	initnpctimer;
+	end;
+
+OnTimer5000:
+	stopnpctimer;
+	callsub S_Tick;
+	initnpctimer;
+	end;
+
+S_Tick:
+	.@now = needwinterclock(0);
+	// 진행 중 회차 처리
+	if (.state == 2) {
+		if (!unitexists(.gid) && .settled == 0) {
+			// 이벤트 라벨 없이 사라진 경우(GM 처치 등): 실패로 닫는다
+			callsub S_Fail, "boss_gone";
+			return;
+		}
+		if (.@now >= .fight_at + 900) {
+			callsub S_Fail, "timeout";
+			return;
+		}
+		getunitdata .gid, .@ud;
+		.@pct = (.maxhp > 0) ? .@ud[UMOB_HP] * 100 / .maxhp : 100;
+		.@ph = (.@pct <= 30) ? 3 : ((.@pct <= 70) ? 2 : 1);
+		if (.@ph > .phase) {
+			.phase = .@ph;
+			instanceannouncelang .iid, "[겨울의 침략자] " + callfunc("F_WT_BossName$", .boss) + " " + .@ph + "페이즈! 공격이 거세집니다.", "[Winter Invaders] " + callfunc("F_WT_BossName$", .boss) + " phase " + .@ph + "! Its attacks grow fiercer.", bc_map, "0x99CCFF";
+		}
+		return;
+	}
+	if (.state == 3) {
+		if (.@now >= .close_at)
+			callsub S_Close;
+		return;
+	}
+	if (needwinterclock(1) != 2)
+		return;
+	.@day = callfunc("F_WT_Day", .@now);
+	if (!callfunc("F_WT_BossIsDay", .@day))
+		return;
+	.@order$ = callfunc("F_WT_BossOrder$", .@day);
+	for (.@s = 1; .@s <= 3; .@s++) {
+		.@t = callfunc("F_WT_BossSlotAt", .@day, .@s);
+		.@rk = .@day * 10 + .@s;
+		.@b = atoi(charat(.@order$, .@s - 1));
+		if (.@now >= .@t - 600 && .@now < .@t - 300 && .ann != .@rk) {
+			.ann = .@rk;
+			if (!callfunc("F_WT_Halted", "BOSS"))
+				announcelang "[겨울 축제] 10분 뒤 겨울의 침략자 '" + callfunc("F_WT_BossName$", .@b) + "' 출현! 5분 전부터 루티 루돌프에게서 입장할 수 있어요.", "[Winter Festival] Winter Invader '" + callfunc("F_WT_BossName$", .@b) + "' appears in 10 minutes! Enter via Rudolph in Lutie from 5 minutes before.", bc_all, "0x99CCFF";
+		}
+		if (.state == 0 && .@now >= .@t - 300 && .@now < .@t) {
+			query_sql("SELECT COUNT(*) FROM `need_winter_boss_round` WHERE `round_key`=" + .@rk, .@have);
+			if (.@have > 0)
+				continue;
+			if (callfunc("F_WT_Halted", "BOSS")) {
+				query_sql("INSERT IGNORE INTO `need_winter_boss_round` (`round_key`,`day`,`slot`,`boss`,`state`,`open_epoch`,`end_epoch`,`note`) VALUES (" + .@rk + "," + .@day + "," + .@s + "," + .@b + ",'C'," + .@now + "," + .@now + ",'halted')");
+				callfunc "F_WT_Log", "BOSS", "CANCEL", 0, 0, 0, 0, "R" + .@rk, "halted";
+				continue;
+			}
+			callsub S_Open, .@rk, .@day, .@s, .@b, .@t;
+		}
+		if (.state == 1 && .rk == .@rk && .@now >= .@t)
+			callsub S_Fight;
+	}
+	return;
+
+// getarg: rk, day, slot, boss, t
+S_Open:
+	.@iid = instance_create("겨울의 침략자", IM_NONE);
+	if (.@iid <= 0) {
+		query_sql("INSERT IGNORE INTO `need_winter_boss_round` (`round_key`,`day`,`slot`,`boss`,`state`,`open_epoch`,`end_epoch`,`note`) VALUES (" + getarg(0) + "," + getarg(1) + "," + getarg(2) + "," + getarg(3) + ",'C'," + needwinterclock(0) + "," + needwinterclock(0) + ",'instance_create " + .@iid + "')");
+		callfunc "F_WT_Log", "BOSS", "CANCEL", 0, 0, 0, 0, "R" + getarg(0), "instance_create=" + .@iid;
+		debugmes "[NEED Winter] boss instance_create failed: " + .@iid;
+		return;
+	}
+	.@map$ = instance_mapname("xmas_fild01", .@iid);
+	removemapflag .@map$, mf_pvp;
+	removemapflag .@map$, mf_gvg;
+	removemapflag .@map$, mf_battleground;
+	setmapflag .@map$, mf_nosave;
+	setmapflag .@map$, mf_noteleport;
+	setmapflag .@map$, mf_noreturn;
+	setmapflag .@map$, mf_nomemo;
+	setmapflag .@map$, mf_nowarp;
+	setmapflag .@map$, mf_nowarpto;
+	setmapflag .@map$, mf_nobranch;
+	setmapflag .@map$, mf_noicewall;
+	setmapflag .@map$, mf_nodrop;
+	setmapflag .@map$, mf_novending;
+	setmapflag .@map$, mf_nochat;
+	setmapflag .@map$, mf_nopenalty;
+	setmapflag .@map$, mf_notomb;
+	setmapflag .@map$, mf_nomobloot;
+	setmapflag .@map$, mf_nomvploot;
+	setmapflag .@map$, mf_nobaseexp;
+	setmapflag .@map$, mf_nojobexp;
+	setmapflag .@map$, mf_invincible_time, 3000;
+	.state = 1;
+	.rk = getarg(0);
+	.day = getarg(1);
+	.boss = getarg(3);
+	.iid = .@iid;
+	.map$ = .@map$;
+	.gid = 0;
+	.phase = 0;
+	.settled = 0;
+	query_sql("INSERT INTO `need_winter_boss_round` (`round_key`,`day`,`slot`,`boss`,`state`,`open_epoch`) VALUES (" + .rk + "," + .day + "," + getarg(2) + "," + .boss + ",'O'," + needwinterclock(0) + ")");
+	callfunc "F_WT_Log", "BOSS", "OPEN", 0, 0, 0, 0, "R" + .rk, "boss=" + .boss + " iid=" + .iid;
+	announcelang "[겨울 축제] 겨울의 침략자 '" + callfunc("F_WT_BossName$", .boss) + "' 입장 시작! 루티 루돌프에게 말을 거세요. (5분 뒤 마감)", "[Winter Festival] Winter Invader '" + callfunc("F_WT_BossName$", .boss) + "' entry is open! Talk to Rudolph in Lutie. (closes in 5 minutes)", bc_all, "0x99CCFF";
+	return;
+
+S_Fight:
+	// 유효 인원: 지금 인스턴스 맵에 있는 참가자 계정 수
+	deletearray .@aids;
+	.@np = getmapunits(BL_PC, .map$, .@aids);
+	.@rows = query_sql("SELECT `account_id` FROM `need_winter_boss_part` WHERE `round_key`=" + .rk, .@pa);
+	.@eff = 0;
+	for (.@i = 0; .@i < .@rows; .@i++)
+		for (.@k = 0; .@k < .@np; .@k++)
+			if (.@aids[.@k] == .@pa[.@i]) {
+				.@eff++;
+				break;
+			}
+	query_sql("UPDATE `need_winter_boss_round` SET `entrants`=" + .@rows + ",`effective`=" + .@eff + " WHERE `round_key`=" + .rk);
+	if (.@eff < 1) {
+		callsub S_Fail, "no_entrants";
+		return;
+	}
+	.@extra = .@eff - $NEED_WT_BOSS_HP_FREE;
+	if (.@extra < 0)
+		.@extra = 0;
+	.maxhp = $NEED_WT_BOSS_HP * (100 + $NEED_WT_BOSS_HP_STEP * .@extra) / 100;
+	if (.maxhp < 1 || .maxhp > 2000000000)
+		.maxhp = 2000000000;
+	$@mobid[0] = 0;
+	monster .map$, 89, 92, "--ja--", callfunc("F_WT_BossMob", .boss), 1, strnpcinfo(3) + "::OnBossDead";
+	.gid = $@mobid[0];	// monster 는 값을 돌려주지 않는다 (마지막 소환 GID 는 $@mobid)
+	if (.gid <= 0) {
+		callsub S_Fail, "spawn_failed";
+		return;
+	}
+	// HP 먼저: 엔진의 status_set_maxhp 는 uint32 뺄셈이라 최대 HP 를 현재 HP 보다 낮추면 현재 HP 가 그대로 남는다
+	// (몹 DB HP 보다 낮은 $NEED_WT_BOSS_HP 에서 재현). 현재 최대치 안으로 먼저 깎고, 최대치를 바꾼 뒤 다시 맞춘다.
+	setunitdata .gid, UMOB_HP, .maxhp;
+	setunitdata .gid, UMOB_MAXHP, .maxhp;
+	setunitdata .gid, UMOB_HP, .maxhp;
+	needwinterboss .gid, 0;
+	.fight_at = needwinterclock(0);
+	.phase = 1;
+	.state = 2;
+	query_sql("UPDATE `need_winter_boss_round` SET `state`='F',`max_hp`=" + .maxhp + ",`fight_epoch`=" + .fight_at + " WHERE `round_key`=" + .rk);
+	callfunc "F_WT_Log", "BOSS", "FIGHT", 0, 0, 0, 0, "R" + .rk, "eff=" + .@eff + " entrants=" + .@rows + " maxhp=" + .maxhp;
+	instanceannouncelang .iid, "[겨울의 침략자] " + callfunc("F_WT_BossName$", .boss) + " 등장! 유효 인원 " + .@eff + "명 / 15분 안에 쓰러뜨리세요!", "[Winter Invaders] " + callfunc("F_WT_BossName$", .boss) + " appears! " + .@eff + " fighters / defeat it within 15 minutes!", bc_map, "0x99CCFF";
+	return;
+
+// getarg(0) 사유
+S_Fail:
+	.@why$ = getarg(0);
+	.state = 3;
+	if (.gid > 0) {
+		needwinterboss .gid, 2;
+		if (unitexists(.gid))
+			unitkill .gid;
+	}
+	killmonsterall .map$;
+	query_sql("UPDATE `need_winter_boss_round` SET `state`='X',`end_epoch`=" + needwinterclock(0) + ",`note`='" + escape_sql(.@why$) + "' WHERE `round_key`=" + .rk);
+	callfunc "F_WT_Log", "BOSS", "FAIL", 0, 0, 0, 0, "R" + .rk, .@why$;
+	if (.iid > 0)
+		instanceannouncelang .iid, "[겨울의 침략자] 이번 회차는 실패했어요. 보상 횟수는 쓰이지 않았어요. 30초 뒤 루티로 돌아갑니다.", "[Winter Invaders] This round failed. No reward count was used. Back to Lutie in 30 seconds.", bc_map, "0xFF9966";
+	.close_at = needwinterclock(0) + 30;
+	return;
+
+S_Close:
+	if (.map$ != "")
+		mapwarp .map$, "xmas", 150, 138;
+	if (.iid > 0)
+		instance_destroy .iid;
+	callfunc "F_WT_Log", "BOSS", "CLOSE", 0, 0, 0, 0, "R" + .rk, "";
+	.state = 0;
+	.iid = 0;
+	.map$ = "";
+	.gid = 0;
+	return;
+
+OnBossDead:
+	if (.state != 2 || .settled)
+		end;
+	.settled = 1;
+	.state = 3;
+	killmonsterall .map$;
+	instanceannouncelang .iid, "[겨울의 침략자] " + callfunc("F_WT_BossName$", .boss) + " 처치! 정산 중... 60초 뒤 루티로 돌아갑니다.", "[Winter Invaders] " + callfunc("F_WT_BossName$", .boss) + " defeated! Settling... back to Lutie in 60 seconds.", bc_map, "0x66FF66";
+	.@me = playerattached();
+	if (.@me)
+		detachrid;
+	callfunc "F_WT_BossSettle", .rk, .gid, .maxhp, .fight_at;
+	.close_at = needwinterclock(0) + 60;
+	end;
+
+// 사망 10초 뒤 안전 구역 부활
+OnPCDieEvent:
+	if (.state < 1 || .map$ == "" || strcharinfo(3) != .map$)
+		end;
+	addtimer 10000, strnpcinfo(3) + "::OnRevive";
+	dispbottom needtr("[겨울의 침략자] 10초 뒤 안전 구역에서 부활합니다. 기여는 그대로 남아요.", "[Winter Invaders] You revive in the safe zone in 10 seconds. Your contribution stays."), 0x99CCFF;
+	end;
+
+OnRevive:
+	if (.map$ == "" || strcharinfo(3) != .map$ || Hp > 0)
+		end;
+	setarray .@sx[0], 107, 57, 121;
+	setarray .@sy[0], 132, 68, 109;
+	.@r = rand(3);
+	recovery 0, getcharid(0);
+	warp .map$, .@sx[.@r], .@sy[.@r];
+	end;
+
+// GM: 지금 회차 취소 (need_winter_gm.txt)
+OnGMCancel:
+	if (.state == 1 || .state == 2)
+		callsub S_Fail, "gm_cancel";
+	end;
+}
+
+//------------------------------------------------------------
+// 루돌프 (입장 / 일정 / 미수령 보상)
+//------------------------------------------------------------
+function	script	F_WT_BossTalk	{
+	.@n$ = needtr("[루돌프]", "[Rudolph]");
+	.@ph = needwinterclock(1);
+	mes .@n$;
+	if (.@ph != 2 && .@ph != 3) {
+		callfunc "F_WT_ClosedMes", callfunc("F_WT_Open", "CLAIM");
+		close;
+	}
+	.@st = getvariableofnpc(.state, "WinterBoss#wt26");
+	.@rk = getvariableofnpc(.rk, "WinterBoss#wt26");
+	mes needtr("겨울의 침략자가 마을을 노리고 있어! 같이 막아 줘!", "Winter Invaders are after the town! Help me stop them!");
+	if (.@st == 1)
+		mes needtr("^0055FF지금 입장 가능^000000 : ", "^0055FFEntry open now^000000 : ") + callfunc("F_WT_BossName$", getvariableofnpc(.boss, "WinterBoss#wt26"));
+	else if (.@st == 2)
+		mes needtr("^FF6600전투 중^000000 (참가자만 재입장)", "^FF6600Fighting now^000000 (participants may re-enter)");
+	next;
+	.@sel = select(needtr("입장하기", "Enter"), needtr("오늘 일정 / 내 기록", "Today's schedule / my record"), needtr("보관된 보상 받기", "Claim kept rewards"), needtr("규칙 듣기", "Hear the rules"), needtr("그만두기", "Leave"));
+	mes .@n$;
+	if (.@sel == 5)
+		close;
+	if (.@sel == 4) {
+		mes needtr("- 토/일, 12/24~25, 12/31~1/1 의 13:00 / 20:00 / 23:00 (KST), 하루 3마리가 한 번씩.", "- Sat/Sun, Dec 24-25, Dec 31-Jan 1 at 13:00 / 20:00 / 23:00 KST, three bosses once each per day.");
+		mes needtr("- Lv175 이상, 무료. 5분 전부터 입장, 정각 마감. 회차마다 계정 1캐릭터, 같은 IP 1계정(가족 예외).", "- Lv175+, free. Entry from 5 min before until the start. One character per account, one account per IP (family exempt).");
+		mes needtr("- 15분 안에 처치. 쓰러지면 10초 뒤 안전 구역에서 부활 (페널티 없음).", "- Defeat it within 15 min. Fallen players revive in the safe zone after 10 s (no penalty).");
+		next;
+		mes .@n$;
+		mes needtr("- 보상 자격: 보스 최대 HP 의 0.3% 이상 피해 + 전투 시간의 30% 이상 공격 활동.", "- To qualify: deal 0.3% of the boss's max HP and keep attacking for 30% of the fight.");
+		mes needtr("- 하루 첫 보상 코인 20 / 장식 10 / 캐시 5000, 2·3번째 10 / 5 / 5000 (하루 최대 3회).", "- First reward of the day 20 coins / 10 ornaments / 5000 Cash, 2nd and 3rd 10 / 5 / 5000 (max 3 a day).");
+		mes needtr("- 실패하거나 자격이 없으면 횟수를 쓰지 않아요.", "- Failing or not qualifying uses no count.");
+		close;
+	}
+	if (.@sel == 2) {
+		.@day = callfunc("F_WT_Day");
+		if (!callfunc("F_WT_BossIsDay", .@day)) {
+			mes needtr("오늘은 침략자가 오지 않는 날이야.", "No invaders today.");
+			close;
+		}
+		.@o$ = callfunc("F_WT_BossOrder$", .@day);
+		setarray .@h$[1], "13:00", "20:00", "23:00";
+		for (.@s = 1; .@s <= 3; .@s++) {
+			.@rk2 = .@day * 10 + .@s;
+			.@state$ = "";
+			query_sql("SELECT `state` FROM `need_winter_boss_round` WHERE `round_key`=" + .@rk2, .@state$);
+			mes .@h$[.@s] + " " + callfunc("F_WT_BossName$", atoi(charat(.@o$, .@s - 1))) + ((.@state$ == "K") ? needtr(" ^009900(처치)^000000", " ^009900(defeated)^000000") : ((.@state$ == "X" || .@state$ == "C") ? needtr(" ^999999(실패/취소)^000000", " ^999999(failed/cancelled)^000000") : ""));
+		}
+		query_sql("SELECT COUNT(*) FROM `need_winter_boss_part` WHERE `account_id`=" + getcharid(3) + " AND `day`=" + .@day + " AND `seq`>0", .@got);
+		mes needtr("오늘 내 계정 보상 순번 : ^0055FF", "My account's rewards today : ^0055FF") + .@got + " / 3^000000";
+		close;
+	}
+	if (.@sel == 3) {
+		.@rows = query_sql("SELECT `round_key`,`char_id` FROM `need_winter_boss_part` WHERE `account_id`=" + getcharid(3) + " AND `seq`>0 AND `rewarded`=0 ORDER BY `round_key` LIMIT 20", .@rks, .@cids);
+		if (.@rows < 1) {
+			mes needtr("보관된 보상이 없어.", "No kept rewards.");
+			close;
+		}
+		.@ok = 0;
+		for (.@i = 0; .@i < .@rows; .@i++) {
+			.@p = callfunc("F_WT_BossPay", .@rks[.@i], .@cids[.@i]);
+			if (.@p == 1)
+				.@ok++;
+			else if (.@p == -10) {
+				callfunc "F_WT_CanGiveMes", @wt_fail$;
+				break;
+			}
+		}
+		mes needtr("보상 ", "Rewards claimed: ") + .@ok + needtr("건을 건넸어.", "");
+		close;
+	}
+	// 입장
+	if (.@st != 1 && .@st != 2) {
+		mes needtr("지금은 입장할 수 있는 회차가 없어.", "No round is open right now.");
+		close;
+	}
+	.@cid = getcharid(0);
+	.@aid = getcharid(3);
+	query_sql("SELECT COUNT(*) FROM `need_winter_boss_part` WHERE `round_key`=" + .@rk + " AND `char_id`=" + .@cid, .@mine);
+	if (!.@mine) {
+		if (.@st != 1) {
+			mes needtr("^FF0000입장이 이미 마감됐어. 다음 회차에 만나!^000000", "^FF0000Entry has closed. See you next round!^000000");
+			close;
+		}
+		.@r = callfunc("F_WT_Open", "BOSS");
+		if (.@r != 1) {
+			callfunc "F_WT_ClosedMes", .@r;
+			close;
+		}
+		if (BaseLevel < 175) {
+			mes needtr("^FF0000175 레벨부터 참가할 수 있어.^000000", "^FF0000Base Level 175 or higher is required.^000000");
+			close;
+		}
+		.@ip$ = getcharip();
+		if (.@ip$ == "") {
+			callfunc "F_WT_LimitMes", -3;
+			close;
+		}
+		query_sql("SELECT COUNT(*) FROM `need_winter_boss_part` WHERE `round_key`=" + .@rk + " AND `account_id`=" + .@aid, .@acc);
+		if (.@acc > 0) {
+			mes needtr("^FF0000이 계정은 다른 캐릭터로 이미 참가했어. (캐릭터 변경 불가)^000000", "^FF0000This account already joined with another character. (no switching)^000000");
+			close;
+		}
+		.@fam = callfunc("F_WT_Family");
+		if (!.@fam) {
+			query_sql("SELECT COUNT(*) FROM `need_winter_boss_part` WHERE `round_key`=" + .@rk + " AND `ip`='" + escape_sql(.@ip$) + "'", .@sameip);
+			if (.@sameip > 0) {
+				mes needtr("^FF0000같은 접속 IP 에서 이미 다른 계정이 참가했어.^000000", "^FF0000Another account on your connection IP already joined.^000000");
+				mes needtr("^999999운영자가 승인한 가족 계정은 각각 참가할 수 있어요.^000000", "^999999Approved family accounts can each join.^000000");
+				close;
+			}
+		}
+		query_sql("INSERT IGNORE INTO `need_winter_boss_part` (`round_key`,`char_id`,`account_id`,`ip`,`family`,`day`,`entered_epoch`) VALUES (" + .@rk + "," + .@cid + "," + .@aid + ",'" + escape_sql(.@ip$) + "'," + .@fam + "," + (.@rk / 10) + "," + needwinterclock(0) + ")");
+		callfunc "F_WT_Log", "BOSS", "ENTER", 0, 0, 0, 0, "R" + .@rk, "family=" + .@fam;
+	}
+	mes needtr("좋아, 들어가자! 안전 구역에서 시작해.", "Let's go! You start in the safe zone.");
+	close2;
+	setarray .@sx[0], 107, 57, 121;
+	setarray .@sy[0], 132, 68, 109;
+	.@r = rand(3);
+	if (instance_enter("겨울의 침략자", .@sx[.@r], .@sy[.@r], .@cid, getvariableofnpc(.iid, "WinterBoss#wt26")) != IE_OK)
+		dispbottom needtr("[겨울의 침략자] 입장하지 못했어요. 잠시 후 다시 해 주세요.", "[Winter Invaders] Could not enter. Please try again shortly."), 0xFF0000;
+	end;
+}
