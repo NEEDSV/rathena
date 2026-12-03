@@ -14,7 +14,7 @@
 //= 사망: 10초 뒤 안전 구역에서 HP/SP 100% 부활, 3초 보호(기존 워프 무적 invincible_time, 공격/스킬/이동 시 해제).
 //=   횟수 제한 / 사망 페널티 없음, 기여 유지.
 //= 기여(D-18): 실제 물리/마법 피해 + 소유자 귀속 소환체 피해만(C++ 원장, mob_log_damage). 회복/탱킹/버프 점수 없음.
-//=   자격 = 피해 >= 최대 HP 의 0.3% 그리고 피해를 준 5초 구간 합 >= 실제 전투 시간의 30%. (둘 다 PROVISIONAL)
+//=   자격 = 피해 >= 최대 HP 의 0.3% 그리고 피해를 준 5초 구간 합 >= 실제 전투 시간의 10% (G3-A7 승인, 2026-12-03).
 //= 보상(처치 회차만): 그날 자격 확정 순번 1 = 코인 20 / 장식 10 / 캐시 5000, 2·3 = 10 / 5 / 5000. 일 최대 3회.
 //=   순번 = max(그날 이 계정의 순번 수, 그날 이 IP 의 순번 수(가족이면 생략)) + 1, 3 을 넘으면 순번 없음(daily_max).
 //=   정산 때 순번을 정하고 접속 중이면 바로 지급, 아니면 루돌프에게 2027-02-06 04:00 전까지 수령.
@@ -43,7 +43,7 @@ function	script	F_WT_BossMob	{
 	return .@m[getarg(0)];
 }
 function	script	F_WT_BossName$	{
-	if (getarg(0) == 1) return needtr("하티", "Hati");
+	if (getarg(0) == 1) return needtr("하티", "Hatii");
 	if (getarg(0) == 2) return needtr("폭풍의 기사", "Stormy Knight");
 	return needtr("크툴라낙스", "Ktullanux");
 }
@@ -73,6 +73,18 @@ function	script	F_WT_BossBundle	{
 }
 
 // 지급 하나 (첨부된 플레이어, 이 계정의 행). getarg: 0 round_key / 1 char_id. 반환 1 지급 / 0 없음 / -10 칸 부족
+// 전투 시작 시 최대 HP (G3: 계산식 그대로 함수로 분리, 인원별 값 시험용). getarg(0) 실제 입장 인원(effective)
+// HP x (100 + STEP x max(0, 인원 - FREE)) / 100, 1 미만 또는 20억 초과면 20억.
+function	script	F_WT_BossMaxHp	{
+	.@extra = getarg(0) - $NEED_WT_BOSS_HP_FREE;
+	if (.@extra < 0)
+		.@extra = 0;
+	.@hp = $NEED_WT_BOSS_HP * (100 + $NEED_WT_BOSS_HP_STEP * .@extra) / 100;
+	if (.@hp < 1 || .@hp > 2000000000)
+		.@hp = 2000000000;
+	return .@hp;
+}
+
 function	script	F_WT_BossPay	{
 	.@rk = getarg(0);
 	.@cid = getarg(1);
@@ -153,7 +165,7 @@ function	script	F_WT_BossSettle	{
 		if (!attachrid(.@aid[.@i]))
 			continue;
 		query_sql("SELECT `eligible`,`seq`,`reason` FROM `need_winter_boss_part` WHERE `round_key`=" + .@rk + " AND `char_id`=" + .@cid[.@i], .@e, .@s, .@r$);
-		dispbottom needtr("[겨울의 침략자] 내 피해 ", "[Winter Invaders] My damage ") + callfunc("F_InsertComma", .@dmg[.@i]) + " / " + callfunc("F_InsertComma", .@mindmg) + needtr(", 활동 ", ", active ") + .@act[.@i] + "s / " + .@minact + "s", 0x66CCFF;
+		dispbottom needtr("[겨울의 침략자] 내 피해 ", "[Winter Invaders] My damage ") + callfunc("F_InsertComma", .@dmg[.@i]) + " / " + callfunc("F_InsertComma", .@mindmg) + needtr(", 활동 ", ", active ") + .@act[.@i] + needtr("초 / ", "s / ") + .@minact + needtr("초", "s"), 0x66CCFF;
 		if (.@s > 0) {
 			.@p = callfunc("F_WT_BossPay", .@rk, .@cid[.@i]);
 			if (.@p == -10)
@@ -161,8 +173,15 @@ function	script	F_WT_BossSettle	{
 		}
 		else if (.@r$ == "daily_max")
 			dispbottom needtr("[겨울의 침략자] 자격 충족! 하지만 오늘 보상 3회를 이미 받았어요.", "[Winter Invaders] Qualified, but you already got 3 rewards today."), 0xFF9966;
-		else
-			dispbottom needtr("[겨울의 침략자] 이번 회차 보상 자격이 없어요 (", "[Winter Invaders] Not qualified this round (") + .@r$ + needtr("). 횟수는 쓰지 않았어요.", "). No count was used."), 0xFF9966;
+		else {
+			if (.@r$ == "low_damage")
+				.@rt$ = needtr("피해 부족", "not enough damage");
+			else if (.@r$ == "low_activity")
+				.@rt$ = needtr("활동 시간 부족", "not enough activity time");
+			else
+				.@rt$ = .@r$;
+			dispbottom needtr("[겨울의 침략자] 이번 회차 보상 자격이 없어요 (", "[Winter Invaders] Not qualified this round (") + .@rt$ + needtr("). 횟수는 쓰지 않았어요.", "). No count was used."), 0xFF9966;
+		}
 		detachrid;
 	}
 	return .@elig;
@@ -180,7 +199,7 @@ OnInit:
 	if (!$NEED_WT_BOSS_HP_FREE) $NEED_WT_BOSS_HP_FREE = 5;
 	if (!$NEED_WT_BOSS_HP_STEP) $NEED_WT_BOSS_HP_STEP = 10;
 	if (!$NEED_WT_BOSS_MIN_DMG_BP) $NEED_WT_BOSS_MIN_DMG_BP = 30;
-	if (!$NEED_WT_BOSS_MIN_ACT_PCT) $NEED_WT_BOSS_MIN_ACT_PCT = 30;
+	if (!$NEED_WT_BOSS_MIN_ACT_PCT) $NEED_WT_BOSS_MIN_ACT_PCT = 10;
 	.state = 0;
 	.rk = 0;
 	.iid = 0;
@@ -242,7 +261,7 @@ S_Tick:
 		if (.@now >= .@t - 600 && .@now < .@t - 300 && .ann != .@rk) {
 			.ann = .@rk;
 			if (!callfunc("F_WT_Halted", "BOSS"))
-				announcelang "[겨울 축제] 10분 뒤 겨울의 침략자 '" + callfunc("F_WT_BossName$", .@b) + "' 출현! 5분 전부터 루티 루돌프에게서 입장할 수 있어요.", "[Winter Festival] Winter Invader '" + callfunc("F_WT_BossName$", .@b) + "' appears in 10 minutes! Enter via Rudolph in Lutie from 5 minutes before.", bc_all, "0x99CCFF";
+				announcelang "[겨울 축제] 10분 뒤 겨울의 침략자 '" + callfunc("F_WT_BossName$", .@b) + "' 출현! 5분 전부터 루티 루돌프에게서 입장할 수 있어요.", "[Winter Festival] Winter Invader '" + callfunc("F_WT_BossName$", .@b) + "' appears in 10 minutes! Entry opens 5 minutes before, via Rudolph in Lutie.", bc_all, "0x99CCFF";
 		}
 		if (.state == 0 && .@now >= .@t - 300 && .@now < .@t) {
 			query_sql("SELECT COUNT(*) FROM `need_winter_boss_round` WHERE `round_key`=" + .@rk, .@have);
@@ -322,12 +341,7 @@ S_Fight:
 		callsub S_Fail, "no_entrants";
 		return;
 	}
-	.@extra = .@eff - $NEED_WT_BOSS_HP_FREE;
-	if (.@extra < 0)
-		.@extra = 0;
-	.maxhp = $NEED_WT_BOSS_HP * (100 + $NEED_WT_BOSS_HP_STEP * .@extra) / 100;
-	if (.maxhp < 1 || .maxhp > 2000000000)
-		.maxhp = 2000000000;
+	.maxhp = callfunc("F_WT_BossMaxHp", .@eff);
 	$@mobid[0] = 0;
 	monster .map$, 89, 92, "--ja--", callfunc("F_WT_BossMob", .boss), 1, strnpcinfo(3) + "::OnBossDead";
 	.gid = $@mobid[0];	// monster 는 값을 돌려주지 않는다 (마지막 소환 GID 는 $@mobid)
@@ -446,7 +460,7 @@ function	script	F_WT_BossTalk	{
 		mes needtr("- 15분 안에 처치. 쓰러지면 10초 뒤 안전 구역에서 부활 (페널티 없음).", "- Defeat it within 15 min. Fallen players revive in the safe zone after 10 s (no penalty).");
 		next;
 		mes .@n$;
-		mes needtr("- 보상 자격: 보스 최대 HP 의 0.3% 이상 피해 + 전투 시간의 30% 이상 공격 활동.", "- To qualify: deal 0.3% of the boss's max HP and keep attacking for 30% of the fight.");
+		mes needtr("- 보상 자격: 보스 최대 HP의 0.3% 이상 실제 피해 + 전투 시간의 10% 이상 공격 활동.", "- To qualify: deal real damage of at least 0.3% of the boss's max HP and stay active for at least 10% of the fight.");
 		mes needtr("- 하루 첫 보상 코인 20 / 장식 10 / 캐시 5000, 2·3번째 10 / 5 / 5000 (하루 최대 3회).", "- First reward of the day 20 coins / 10 ornaments / 5000 Cash, 2nd and 3rd 10 / 5 / 5000 (max 3 a day).");
 		mes needtr("- 실패하거나 자격이 없으면 횟수를 쓰지 않아요.", "- Failing or not qualifying uses no count.");
 		close;
@@ -466,7 +480,7 @@ function	script	F_WT_BossTalk	{
 			mes .@h$[.@s] + " " + callfunc("F_WT_BossName$", atoi(charat(.@o$, .@s - 1))) + ((.@state$ == "K") ? needtr(" ^009900(처치)^000000", " ^009900(defeated)^000000") : ((.@state$ == "X" || .@state$ == "C") ? needtr(" ^999999(실패/취소)^000000", " ^999999(failed/cancelled)^000000") : ""));
 		}
 		query_sql("SELECT COUNT(*) FROM `need_winter_boss_part` WHERE `account_id`=" + getcharid(3) + " AND `day`=" + .@day + " AND `seq`>0", .@got);
-		mes needtr("오늘 내 계정 보상 순번 : ^0055FF", "My account's rewards today : ^0055FF") + .@got + " / 3^000000";
+		mes needtr("오늘 받은 보상 : ^0055FF", "My account's rewards today : ^0055FF") + .@got + " / 3^000000";
 		close;
 	}
 	if (.@sel == 3) {

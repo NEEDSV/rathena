@@ -1154,6 +1154,29 @@ BUILDIN_FUNC(needwinterboss)
 	return SCRIPT_CMD_SUCCESS;
 }
 
+#ifdef NEED_WINTER_TEST_BUILD
+// NEED Winter Festival 2026 G3 (A14): TEST BUILD ONLY, never compiled into a release build.
+// needwinterdroptest(<mob_id>, <base_rate>, <item_id>, <winter 0|1>) -> mob_getdroprate for the attached
+// player (1/10000), -1 on bad input. md = nullptr (no size influence) and drop_modifier 100 (no renewal
+// level penalty), so the result is exactly: player bonus rounding x winter factor, then the existing caps.
+BUILDIN_FUNC(needwinterdroptest)
+{
+	map_session_data* sd = nullptr;
+	if (!script_rid2sd(sd)) {
+		script_pushint(st, -1);
+		return SCRIPT_CMD_SUCCESS;
+	}
+	std::shared_ptr<s_mob_db> mob = mob_db.find(script_getnum(st, 2));
+	std::shared_ptr<item_data> it = item_db.find(script_getnum(st, 4));
+	if (mob == nullptr || it == nullptr) {
+		script_pushint(st, -1);
+		return SCRIPT_CMD_SUCCESS;
+	}
+	script_pushint(st, mob_getdroprate(sd, mob, script_getnum(st, 3), 100, nullptr, 1, script_getnum(st, 5) ? it.get() : nullptr));
+	return SCRIPT_CMD_SUCCESS;
+}
+#endif
+
 // NEED Event Hub: resend the Event button state (clif_need_eventhub_state) after the script
 // changed $NEED_EVHUB_ON (F_NEED_EventHub_Update in need_event_hub.txt).
 // needeventhub_refresh()  -> the attached player only, returns 1 (0 without a player)

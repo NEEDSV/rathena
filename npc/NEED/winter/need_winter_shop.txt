@@ -6,8 +6,10 @@
 //=   주간 = 토요일 04:00 (겨울 주차 0~5, CLAIM_ONLY 는 마지막 주 5 의 남은 한도). 이월 없음.
 //=   일괄 구매: 수량 입력 -> 코인 / 한도 / 무게·칸 / 캐시 상한 검사 -> 한도 예약 -> 코인 회수 -> 지급 -> 로그.
 //=     검사부터 지급까지 next / input / sleep 이 없다 (같은 계정·IP 의 다른 캐릭터가 끼어들 수 없음).
-//=   승인 안 된 품목(16.1/16.2/전사자 재료, 빛나는 방어 스크롤 수량)은 $NEED_WT_SHOP_EXTRA_ON 이 1 일 때만 보인다.
-//=     기본 0. 운영자가 품목 / 수량 / 가격 / 한도를 승인한 뒤에만 켠다. (NEED_APPROVAL)
+//=   CM 추가 4메뉴(G3-A4/A5 승인 2026-12-03): 16.1 증표 6919 x132 100코인 주3 / 16.2 증표 25155 x104 80코인 주3 /
+//=     전사자 제작 재료 세트(에너지 파편 6820 x10 + 죽음의 궤 22679 x5) 50코인 주10 / 빛나는 방어 스크롤 23204 x5 20코인 주5.
+//=     $NEED_WT_SHOP_EXTRA_ON 이 1 일 때만 보인다 (기본 0 = 출시 승인 전 안전장치, G4 배포 때 켠다).
+//=     세트는 한 번 구매 = 두 품목 함께 지급. 두 품목 모두 받을 수 있는지(칸/무게) 먼저 검사한다.
 //= 특별 선물 (산타)
 //=   크리스마스 12/25 04:00~12/28 04:00, 신년 1/1 04:00~1/4 04:00 (KST) 안에서만.
 //=   Lv175 이상, 수령 시 개인 누적 기부 30 이상, 계정 + IP 기간별 1회, 가족 예외. 기여 차감 없음.
@@ -15,19 +17,20 @@
 
 // 품목 정의. getarg(0) 행 번호 -> 임시 변수 (반환 전체 행 수)
 //   @ws_id 아이템(0 = 캐시) / @ws_amt 1회 수량 / @ws_cost 코인 / @ws_cap 한도 / @ws_week 1 주간 0 전체기간
-//   @ws_key$ 한도 키 / @ws_extra 1 승인 대기 품목 / @ws_cash 캐시 금액
+//   @ws_key$ 한도 키 / @ws_extra 1 CM 추가 메뉴(스위치 뒤) / @ws_cash 캐시 금액
+//   @ws_set$ 세트 묶음("id:수량,id:수량", 1회 기준). 비어 있으면 @ws_id x @ws_amt 한 품목
 function	script	F_WT_ShopDef	{
-	//            0     1     2     3     4     5     6     7      8      9      10  11     12    13     14     15
-	setarray .@id,  7620, 7619, 6240, 6241, 6223, 6224, 6635, 23436, 14545, 12412, 0,  23204, 6919, 25155, 23016, 6820;
-	setarray .@amt, 1,    1,    1,    1,    1,    1,    1,    1,     1,     1,     1,  1,     20,   20,    10,    100;
-	setarray .@cst, 10,   10,   20,   20,   25,   25,   100,  150,   30,    50,    40, 20,    30,   30,    30,    20;
-	setarray .@cap, 20,   20,   10,   10,   5,    5,    3,    2,     5,     2,     5,  10,    5,    5,     5,     5;
-	setarray .@ext, 0,    0,    0,    0,    0,    0,    0,    0,     0,     0,     0,  1,     1,    1,     1,     1;
+	//            0     1     2     3     4     5     6     7      8      9      10  11    12     13    14
+	setarray .@id,  7620, 7619, 6240, 6241, 6223, 6224, 6635, 23436, 14545, 12412, 0,  6919, 25155, 6820, 23204;
+	setarray .@amt, 1,    1,    1,    1,    1,    1,    1,    1,     1,     1,     1,  132,  104,   10,   5;
+	setarray .@cst, 10,   10,   20,   20,   25,   25,   100,  150,   30,    50,    40, 100,  80,    50,   20;
+	setarray .@cap, 20,   20,   10,   10,   5,    5,    3,    2,     5,     2,     5,  3,    3,     10,   5;
+	setarray .@ext, 0,    0,    0,    0,    0,    0,    0,    0,     0,     0,     0,  1,    1,     1,    1;
 	// 의상 6종 (전체 기간 1개)
 	setarray .@ccst, 200, 200, 250, 250, 350, 400;
 	.@base = getarraysize(.@id);
 	.@i = getarg(0);
-	@ws_extra = 0; @ws_cash = 0;
+	@ws_extra = 0; @ws_cash = 0; @ws_set$ = "";
 	if (.@i < .@base) {
 		@ws_id = .@id[.@i]; @ws_amt = .@amt[.@i]; @ws_cost = .@cst[.@i]; @ws_cap = .@cap[.@i];
 		@ws_week = 1; @ws_extra = .@ext[.@i];
@@ -35,6 +38,11 @@ function	script	F_WT_ShopDef	{
 		if (.@id[.@i] == 0) {
 			@ws_cash = 5000;
 			@ws_key$ = "SCASH";
+		}
+		// 전사자 제작 재료 세트: 1회 = 에너지 파편 10 + 죽음의 궤 5 (한도 키는 세트 하나)
+		if (.@i == 13) {
+			@ws_set$ = "6820:10,22679:5";
+			@ws_key$ = "SFALLEN";
 		}
 	}
 	else {
@@ -83,7 +91,17 @@ function	script	F_WT_ShopBuy	{
 		@ws_fail$ = "COIN";
 		return -22;
 	}
-	if (@ws_id)
+	if (@ws_set$ != "") {
+		// 세트: 각 품목 수량 x 횟수 (횟수 한도는 세트 단위, 아이템 수량과 별개)
+		.@b$ = "";
+		explode(.@sp$, @ws_set$, ",");
+		.@np = getarraysize(.@sp$);
+		for (.@k = 0; .@k < .@np; .@k++) {
+			explode(.@kv$, .@sp$[.@k], ":");
+			.@b$ += ((.@k) ? "," : "") + .@kv$[0] + ":" + (atoi(.@kv$[1]) * .@n);
+		}
+	}
+	else if (@ws_id)
 		.@b$ = @ws_id + ":" + (@ws_amt * .@n);
 	else
 		.@b$ = "";
@@ -145,11 +163,13 @@ function	script	F_WT_ShopTalk	{
 			if (@ws_extra && !$NEED_WT_SHOP_EXTRA_ON)
 				continue;
 			.@left = callfunc("F_WT_ShopLeft", .@i);
-			if (@ws_id)
+			if (@ws_set$ != "")
+				.@name$ = needtr("전사자 제작 재료 세트", "Fallen Crafting Material Set");
+			else if (@ws_id)
 				.@name$ = getitemname(@ws_id) + ((@ws_amt > 1) ? " x" + @ws_amt : "");
 			else
 				.@name$ = needtr("캐시 5,000", "5,000 Cash");
-			.@menu$ += .@name$ + " - " + @ws_cost + needtr("코인 (남은 ", " coins (") + ((.@left < 0) ? "?" : "" + .@left) + ((@ws_week) ? needtr("/주)", "/wk left)") : needtr(")", " left)")) + ":";
+			.@menu$ += .@name$ + " - " + @ws_cost + needtr("코인 (", " coins (") + ((@ws_week) ? needtr("이번 주 ", "") : "") + ((.@left < 0) ? "?" : "" + .@left) + ((@ws_week) ? needtr("회 남음)", " left this week)") : needtr("회 남음)", " left)")) + ":";
 			.@map[.@k] = .@i;
 			.@k++;
 		}
@@ -187,18 +207,22 @@ function	script	F_WT_ShopTalk	{
 		}
 		if (@ws_id == 6919 || @ws_id == 25155)
 			mes needtr("^FF6600이 증표는 창고에 넣을 수 없어 지금 이 캐릭터에게만 들어가요.^000000", "^FF6600These tokens cannot be stored: they go to this character only.^000000");
-		if (@ws_id) {
+		if (@ws_set$ != "") {
+			mes needtr("몇 번 바꿀까요? (최대 ", "How many times? (up to ") + .@can + ")";
+			mes "^999999" + getitemname(6820) + " x10 + " + getitemname(22679) + " x5 = " + @ws_cost + needtr("코인^000000", " coins^000000");
+		}
+		else if (@ws_id) {
 			mes needtr("몇 번 바꿀까요? (최대 ", "How many times? (up to ") + .@can + ")";
 			mes "^999999" + getitemname(@ws_id) + " x" + @ws_amt + " = " + @ws_cost + needtr("코인^000000", " coins^000000");
 		}
 		else
-			mes needtr("캐시 5,000 을 몇 번 바꿀까요? (최대 ", "How many times for 5,000 Cash? (up to ") + .@can + ")";
+			mes needtr("캐시 5,000을 몇 번 바꿀까요? (최대 ", "How many times for 5,000 Cash? (up to ") + .@can + ")";
 		next;
 		input .@cnt, 0, .@can;
 		if (.@cnt < 1)
 			continue;
 		mes .@n$;
-		mes needtr("코인 ^0055FF", "Spend ^0055FF") + (.@cnt * @ws_cost) + needtr("^000000 개로 바꿀까요?", "^000000 coins?");
+		mes needtr("코인 ^0055FF", "Spend ^0055FF") + (.@cnt * @ws_cost) + needtr("^000000개로 바꿀까요?", "^000000 coins?");
 		next;
 		if (select(needtr("바꾼다", "Exchange"), needtr("그만둔다", "Cancel")) == 2)
 			continue;
