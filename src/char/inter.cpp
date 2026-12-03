@@ -958,6 +958,20 @@ uint64 InterServerDatabase::parseBodyNode( const ryml::NodeRef& node ){
 	return 1;
 }
 
+Sql* inter_open_gm_sql()
+{
+	Sql* sql = Sql_MallocNoReconnect();
+	if( sql == nullptr )
+		return nullptr;
+	if( SQL_ERROR == Sql_Connect(sql, char_server_id.c_str(), char_server_pw.c_str(), char_server_ip.c_str(),
+		static_cast<uint16>(char_server_port), char_server_db.c_str()) ||
+		(!default_codepage.empty() && SQL_ERROR == Sql_SetEncoding(sql, default_codepage.c_str())) ){
+		Sql_Free(sql);
+		return nullptr;
+	}
+	return sql;
+}
+
 // initialize
 int32 inter_init_sql(const char *file)
 {

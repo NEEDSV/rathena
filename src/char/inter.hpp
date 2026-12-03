@@ -27,6 +27,7 @@ public:
 extern InterServerDatabase interServerDb;
 
 int32 inter_init_sql(const char *file);
+Sql* inter_open_gm_sql();
 void inter_final(void);
 int32 inter_parse_frommap(int32 fd);
 int32 inter_mapif_init(int32 fd);

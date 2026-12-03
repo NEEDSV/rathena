@@ -6,12 +6,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <string>
 
 #include <common/mmo.hpp>
 #include <common/showmsg.hpp>
 #include <common/socket.hpp>
 #include <common/sql.hpp>
 #include <common/strlib.hpp>
+#include <common/timer.hpp>
 #include <common/utilities.hpp>
 
 #include "char.hpp"
@@ -79,15 +81,15 @@ int32 mail_fromsql(uint32 char_id, struct mail_data* md)
 
 /// Stores a single message in the database.
 /// Returns the message's ID if successful (or 0 if it fails).
-int32 mail_savemessage(struct mail_message* msg)
+static int32 mail_save_transaction(Sql* connection, struct mail_message* msg, const char* gm_job)
 {
 	StringBuf buf;
-	SqlStmt stmt{ *sql_handle };
+	SqlStmt stmt{ *connection };
 	int32 i, j;
 	bool found = false;
 
-	if( SQL_ERROR == Sql_QueryStr( sql_handle, "START TRANSACTION" ) ){
-		Sql_ShowDebug( sql_handle );
+	if( SQL_ERROR == Sql_QueryStr( connection, "START TRANSACTION" ) ){
+		Sql_ShowDebug( connection );
 		return 0;
 	}
 
@@ -106,10 +108,15 @@ int32 mail_savemessage(struct mail_message* msg)
 	||  SQL_SUCCESS != stmt.Execute() )
 	{
 		SqlStmt_ShowDebug(stmt);
-		Sql_QueryStr( sql_handle, "ROLLBACK" );
+		Sql_QueryStr( connection, "ROLLBACK" );
 		return msg->id = 0;
 	} else
 		msg->id = (int32)stmt.LastInsertId();
+
+	if( gm_job && msg->id <= 0 ){
+		Sql_QueryStr(connection, "ROLLBACK");
+		return msg->id = 0;
+	}
 	
 	StringBuf_Clear(&buf);
 	StringBuf_Printf(&buf,"INSERT INTO `%s` (`id`, `index`, `amount`, `nameid`, `refine`, `attribute`, `identify`, `unique_id`, `bound`, `enchantgrade`", schema_config.mail_attachment_db);
@@ -144,18 +151,42 @@ int32 mail_savemessage(struct mail_message* msg)
 		StringBuf_AppendStr(&buf, ")");
 	}
 
-	if( found && SQL_ERROR == Sql_QueryStr(sql_handle, StringBuf_Value(&buf)) ){
-		Sql_ShowDebug(sql_handle);
+	if( found && SQL_ERROR == Sql_QueryStr(connection, StringBuf_Value(&buf)) ){
+		Sql_ShowDebug(connection);
 		msg->id = 0;
-		Sql_QueryStr( sql_handle, "ROLLBACK" );
+		Sql_QueryStr( connection, "ROLLBACK" );
 	}
 
-	if( msg->id && SQL_ERROR == Sql_QueryStr( sql_handle, "COMMIT" ) ){
-		Sql_ShowDebug( sql_handle );
+	// GM confirmation belongs to the same InnoDB commit as the native mail and attachment.
+	if( msg->id && gm_job && (SQL_ERROR == Sql_Query(connection,
+		"UPDATE need_gm.jobs j JOIN need_gm.control ctl ON ctl.id=1 "
+		"JOIN `%s` c ON c.char_id=j.char_id AND c.account_id=j.account_id "
+		"JOIN login a ON a.account_id=j.account_id "
+		"LEFT JOIN need_gm.allowed_items allowed ON allowed.item_id=j.item_id "
+		"SET j.state='succeeded',j.mail_id=%d,j.finished=UNIX_TIMESTAMP() "
+		"WHERE j.id='%s' AND j.state='processing' AND ctl.enabled=1 AND ctl.charset=j.charset "
+		"AND ctl.charset=@@character_set_client AND @@in_transaction=1 "
+		"AND j.zeny<=ctl.max_zeny AND j.amount<=COALESCE(allowed.max_quantity,0) "
+		"AND c.delete_date=0 AND a.sex IN ('M','F') AND a.state=0 "
+		"AND a.unban_time<=UNIX_TIMESTAMP() AND (a.expiration_time=0 OR a.expiration_time>=UNIX_TIMESTAMP())",
+		schema_config.char_db, msg->id, gm_job) || Sql_NumRowsAffected(connection) != 1) ){
+		Sql_QueryStr(connection, "ROLLBACK");
+		return msg->id = 0;
+	}
+
+	if( msg->id && SQL_ERROR == Sql_QueryStr( connection, "COMMIT" ) ){
+		Sql_ShowDebug( connection );
+		if( gm_job )
+			Sql_QueryStr(connection, "ROLLBACK");
 		return 0;
 	}
 
 	return msg->id;
+}
+
+int32 mail_savemessage(struct mail_message* msg)
+{
+	return mail_save_transaction(sql_handle, msg, nullptr);
 }
 
 /// Retrieves a single message from the database.
@@ -743,12 +774,29 @@ int32 inter_mail_parse_frommap(int32 fd)
 	return 1;
 }
 
+#include "need_gm_mail.inc"
+
 int32 inter_mail_sql_init(void)
 {
+	const char* enabled = std::getenv("NEED_GM_MAIL_ENABLED");
+	if( enabled && std::strcmp(enabled, "1") == 0 ){
+		gm_sql_handle = inter_open_gm_sql();
+		if( gm_sql_handle && need_gm_mail_transactional() ){
+			add_timer_func_list(need_gm_mail_tick, "need_gm_mail_tick");
+			need_gm_mail_timer = add_timer_interval(gettick() + 2000, need_gm_mail_tick, 0, 0, 2000);
+		}else{
+			Sql_Free(gm_sql_handle);
+			gm_sql_handle = nullptr;
+			ShowWarning("NEED GM mail remains disabled: dedicated SQL and InnoDB queue and mail tables required.\n");
+		}
+	}
 	return 1;
 }
 
 void inter_mail_sql_final(void)
 {
-	return;
+	if( need_gm_mail_timer != INVALID_TIMER )
+		delete_timer(need_gm_mail_timer, need_gm_mail_tick);
+	Sql_Free(gm_sql_handle);
+	gm_sql_handle = nullptr;
 }
