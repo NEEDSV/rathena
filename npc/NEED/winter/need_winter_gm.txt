@@ -9,6 +9,7 @@
 //=   @wintergm halt <대상> on|off <사유>         콘텐츠 긴급 중단 / 재개
 //=       대상: HUNT BURN SPECIAL COSTUME (C++ 효과) / TREE CLAIM SHOP MINI BOSS GIFT MD BG (스크립트)
 //=   @wintergm goal total|week <수량> <사유>     공동 목표 하향만 (상향 금지, 달성 단계는 그대로)
+//=   @wintergm extra on|off <사유>               교환소 CM 4메뉴 열기 / 닫기 ($NEED_WT_SHOP_EXTRA_ON, 기본 닫힘)
 //=   @wintergm burn                              버닝 대기열 보기
 //=   @wintergm burn tick                         버닝 즉시 맞추기
 //=   @wintergm burn cancel <id> <사유>           대기 / 정지 / 진행 버닝 취소
@@ -71,6 +72,20 @@ OnCmd:
 		setd "$NEED_WT_HALT_" + .@k$, (.@v$ == "on") ? 1 : 0;
 		callfunc "F_WT_Log", "GM_HALT", .@k$, 0, 0, 0, 0, .@v$, .@why$;
 		dispbottom "[겨울 GM] " + .@k$ + " 중단 " + .@v$ + " (사유 기록됨)";
+		end;
+	}
+
+	// G3-A5: 교환소 CM 4메뉴 운영 스위치 ($NEED_WT_SHOP_EXTRA_ON, 기본 0). mapreg 는 메모리에 캐시되므로 DB 를 직접 고치지 않는다.
+	if (.@c$ == "extra") {
+		.@v$ = (.@n > 1) ? .@p$[1] : "";
+		.@why$ = .@rest$[2];
+		if ((.@v$ != "on" && .@v$ != "off") || .@why$ == "") {
+			dispbottom "사용법: @wintergm extra on|off <사유>   (교환소 CM 4메뉴, 지금 " + $NEED_WT_SHOP_EXTRA_ON + ")";
+			end;
+		}
+		$NEED_WT_SHOP_EXTRA_ON = (.@v$ == "on") ? 1 : 0;
+		callfunc "F_WT_Log", "GM_EXTRA", "SHOP", 0, 0, 0, 0, .@v$, .@why$;
+		dispbottom "[겨울 GM] 교환소 CM 메뉴 " + (($NEED_WT_SHOP_EXTRA_ON) ? "열림" : "닫힘") + " (사유 기록됨)";
 		end;
 	}
 
@@ -246,6 +261,6 @@ OnCmd:
 		end;
 	}
 
-	dispbottom "[겨울 GM] 알 수 없는 명령. halt / goal / burn / boss / look / big / contrib / release / testclock / note";
+	dispbottom "[겨울 GM] 알 수 없는 명령. halt / goal / extra / burn / boss / look / big / contrib / release / testclock / note";
 	end;
 }
