@@ -10,7 +10,9 @@
 //= 입장: Lv175+, 무료, 파티 불필요. 회차마다 계정 1캐릭터(캐릭터 변경 불가), 같은 IP 는 1계정(가족 예외).
 //=   마감 뒤 신규 입장 불가, 이미 들어온 캐릭터의 재입장(재접속)은 허용.
 //= HP: 마감 순간 인스턴스 맵에 실제로 있는 참가자 수(유효 인원)로 한 번만 정한다. 전투 중 재산정 없음.
-//=   최대 HP = 기본 HP x (100 + 증가% x max(0, 유효 인원 - 기본 인원)) / 100.  (값은 PROVISIONAL, 아래 OnInit)
+//=   최대 HP = 기본 HP x (100 + 증가% x max(0, 유효 인원 - 기본 인원)) / 100, 1 ~ 20억으로 제한.
+//=   G3.1-F02 승인: 기본 HP 1억 / 기본 인원 5 / 초과 1명당 +10% (복리 아님). 194명 19.9억, 195명부터 20억.
+//=   G3.1-F03 승인: 페이즈 전환 70 / 30 (기존 myhpltmaxrate 와 같은 정수 % 판정), 광폭화 없음.
 //= 사망: 10초 뒤 안전 구역에서 HP/SP 100% 부활, 3초 보호(기존 워프 무적 invincible_time, 공격/스킬/이동 시 해제).
 //=   횟수 제한 / 사망 페널티 없음, 기여 유지.
 //= 기여(D-18): 실제 물리/마법 피해 + 소유자 귀속 소환체 피해만(C++ 원장, mob_log_damage). 회복/탱킹/버프 점수 없음.
@@ -74,14 +76,23 @@ function	script	F_WT_BossBundle	{
 
 // 지급 하나 (첨부된 플레이어, 이 계정의 행). getarg: 0 round_key / 1 char_id. 반환 1 지급 / 0 없음 / -10 칸 부족
 // 전투 시작 시 최대 HP (G3: 계산식 그대로 함수로 분리, 인원별 값 시험용). getarg(0) 실제 입장 인원(effective)
-// HP x (100 + STEP x max(0, 인원 - FREE)) / 100, 1 미만 또는 20억 초과면 20억.
+// HP x (100 + STEP x max(0, 인원 - FREE)) / 100 을 1 ~ 20억으로 제한 (G3.1-F02).
+// 곱하기 전에 20억 초과를 먼저 판정해 중간값이 넘치지 않게 한다 (스크립트 정수 int64, 몹 HP uint32, setunitdata int32).
 function	script	F_WT_BossMaxHp	{
+	.@base = $NEED_WT_BOSS_HP;
 	.@extra = getarg(0) - $NEED_WT_BOSS_HP_FREE;
 	if (.@extra < 0)
 		.@extra = 0;
-	.@hp = $NEED_WT_BOSS_HP * (100 + $NEED_WT_BOSS_HP_STEP * .@extra) / 100;
-	if (.@hp < 1 || .@hp > 2000000000)
-		.@hp = 2000000000;
+	.@mul = 100 + $NEED_WT_BOSS_HP_STEP * .@extra;
+	if (.@base < 1 || .@mul < 1)
+		return 1;
+	if (.@mul > 200000000000 / .@base)
+		return 2000000000;
+	.@hp = .@base * .@mul / 100;
+	if (.@hp < 1)
+		return 1;
+	if (.@hp > 2000000000)
+		return 2000000000;
 	return .@hp;
 }
 
@@ -194,8 +205,8 @@ function	script	F_WT_BossSettle	{
 	end;
 
 OnInit:
-	// 잠정 수치 (PROVISIONAL, 운영 테스트 후 승인으로 확정). 이미 있으면 그대로.
-	if (!$NEED_WT_BOSS_HP) $NEED_WT_BOSS_HP = 3000000;
+	// G3.1-F02 운영자 승인 (2026-12-04): 기본 HP 1억 / 기본 인원 5 / +10% 선형. 값이 없을 때만 넣는다. 이미 있으면 그대로.
+	if (!$NEED_WT_BOSS_HP) $NEED_WT_BOSS_HP = 100000000;
 	if (!$NEED_WT_BOSS_HP_FREE) $NEED_WT_BOSS_HP_FREE = 5;
 	if (!$NEED_WT_BOSS_HP_STEP) $NEED_WT_BOSS_HP_STEP = 10;
 	if (!$NEED_WT_BOSS_MIN_DMG_BP) $NEED_WT_BOSS_MIN_DMG_BP = 30;

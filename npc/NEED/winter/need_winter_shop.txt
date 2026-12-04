@@ -76,6 +76,12 @@ function	script	F_WT_ShopBuy	{
 	.@row = getarg(0);
 	.@n = getarg(1);
 	@ws_fail$ = "";
+	// G3.1: 구매 순간에도 교환소가 열려 있는지 본다. 대화창을 연 채 단계가 바뀌거나(PRE / CLOSED)
+	// 긴급 중단(HALT SHOP)이 걸린 경우에도 새 교환이 일어나지 않게 한다. 기존 한도 / 기록은 그대로.
+	if (callfunc("F_WT_Open", "SHOP") != 1) {
+		@ws_fail$ = "CLOSED";
+		return -20;
+	}
 	callfunc "F_WT_ShopDef", .@row;
 	if (@ws_extra && !$NEED_WT_SHOP_EXTRA_ON) {
 		@ws_fail$ = "CLOSED";

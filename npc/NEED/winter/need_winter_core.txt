@@ -24,7 +24,7 @@
 //=
 //= 운영 스위치 (mapreg, 기본 0 = 동작). 1 이면 그 콘텐츠의 "새 동작"만 멈춘다. 시간 경계는 넘지 못한다.
 //=   $NEED_WT_HALT_HUNT / _MD / _BG / _TREE / _CLAIM / _SHOP / _GIFT / _MINI / _BOSS / _BURN / _SPECIAL / _COSTUME
-//=   $NEED_WT_GOAL_TOTAL / $NEED_WT_GOAL_WEEK  공동 목표 (잠정 100000 / 10000, 출시 전 운영자 승인)
+//=   $NEED_WT_GOAL_TOTAL / $NEED_WT_GOAL_WEEK  공동 목표 (G3.1-F01 승인 60000 / 6000, 개인 최종 1000. 자동 조정 없음, GM 하향만 사유 필수)
 //=   $NEED_WT_SHOP_EXTRA_ON  승인 전 교환 품목(16.1/16.2/전사자 재료, 빛나는 방어 스크롤) 노출 (기본 0)
 //============================================================
 
@@ -326,11 +326,12 @@ function	script	F_WT_Bundle$	{
 	end;
 
 OnInit:
-	// 공동 목표 잠정값 (E-1/E-2 D: 실측 후 운영자 승인으로 확정). 이미 있으면 건드리지 않는다.
+	// 공동 목표 (G3.1-F01 운영자 승인 2026-12-04: 전체 60000 / 주간 6000). 값이 없을 때만 넣는다.
+	// 이미 있는 값(운영 중 GM 하향 등)은 재시작해도 건드리지 않는다.
 	if (!$NEED_WT_GOAL_TOTAL)
-		$NEED_WT_GOAL_TOTAL = 100000;
+		$NEED_WT_GOAL_TOTAL = 60000;
 	if (!$NEED_WT_GOAL_WEEK)
-		$NEED_WT_GOAL_WEEK = 10000;
+		$NEED_WT_GOAL_WEEK = 6000;
 
 	.@rows = query_sql("SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA`=DATABASE() AND `TABLE_NAME` IN ('need_winter_event_log','need_winter_contrib','need_winter_milestone','need_winter_burn','need_winter_boss_day','need_winter_boss_round','need_winter_boss_part','need_chuseok_exchange_limit')", .@found);
 	$NEED_WT_READY = (.@rows > 0 && .@found == 8 && getbattleflag("need_winter_enable") != 0);
