@@ -131,19 +131,93 @@ S_Options:
 	explode(.@opt$, getarg(0), "|");
 	.@shown = 0;
 	for (.@i = 0; .@i < getarraysize(.@opt$); ++.@i) {
-		// An unused slot is formatted as "slot. 0/value/parameter".
-		if (.@opt$[.@i] == "" || strpos(.@opt$[.@i], (.@i + 1) + ". 0/") == 0)
+		// The server sends "slot. SYMBOL id/value/param". Empty slots omit SYMBOL.
+		.@sep = strpos(.@opt$[.@i], " ");
+		if (.@sep < 0)
 			continue;
+		.@data_start = strpos(.@opt$[.@i], " ", .@sep + 1);
+		if (.@data_start < 0)
+			.@data_start = .@sep;
+		explode(.@data$, substr(.@opt$[.@i], .@data_start + 1, getstrlen(.@opt$[.@i]) - 1), "/");
+		.@id = atoi(.@data$[0]);
+		if (.@id <= 0)
+			continue;
+
+		.@value = atoi(.@data$[1]);
+		.@param = atoi(.@data$[2]);
+		.@format$ = needtr(.OptionKR$[.@id], .OptionEN$[.@id]);
+		if (.@format$ == "")
+			.@text$ = needtr("옵션 #", "Option #") + .@id + needtr(" (수치 ", " (value ") + .@value + ")";
+		else if (strpos(.@format$, "%") >= 0)
+			.@text$ = sprintf(.@format$, .@value);
+		else
+			.@text$ = .@format$;
+		if (.@param)
+			.@text$ += needtr(" (파라미터 ", " (parameter ") + .@param + ")";
+
 		if (!.@shown)
-			mes needtr("랜덤 옵션 (ID/값/파라미터)", "Random options (ID/value/parameter)");
-		mes .@opt$[.@i];
+			mes needtr("랜덤 옵션", "Random options");
+		mes (.@i + 1) + ". " + .@text$;
 		++.@shown;
 	}
 	if (!.@shown)
 		mes needtr("랜덤 옵션 없음", "No random options");
 	return;
 
+// Display text for the AS_WEAPON_1 through AS_WEAPON_5 options from item_randomopt_group.yml.
+S_InitOptions:
+	setarray .OptionKR$[3], "힘 %+d", "민첩 %+d", "", "지능 %+d", "손재주 %+d", "행운 %+d";
+	setarray .OptionEN$[3], "STR %+d", "AGI %+d", "", "INT %+d", "DEX %+d", "LUK %+d";
+	setarray .OptionKR$[13], "공격력 %+d%%", "마법 공격력 %+d%%", "공격 속도 %+d", "공격 후딜레이 %d%% 감소", "공격력 %+d";
+	setarray .OptionEN$[13], "ATK %+d%%", "MATK %+d%%", "ASPD %+d", "Attack delay -%d%%", "ATK %+d";
+	.OptionKR$[19] = "마법 공격력 %+d";
+	.OptionEN$[19] = "MATK %+d";
+	.OptionKR$[24] = "크리티컬 %+d";
+	.OptionEN$[24] = "Critical %+d";
+
+	setarray .@element_kr$[0], "무속성", "수속성", "지속성", "화속성", "풍속성", "독속성", "성속성", "암속성", "염속성", "불사속성";
+	setarray .@element_en$[0], "Neutral", "Water", "Earth", "Fire", "Wind", "Poison", "Holy", "Shadow", "Ghost", "Undead";
+	setarray .@race_kr$[0], "무형", "불사형", "동물형", "식물형", "곤충형", "어패형", "악마형", "인간형", "천사형", "용족";
+	setarray .@race_en$[0], "Formless", "Undead", "Brute", "Plant", "Insect", "Fish", "Demon", "Demi-Human", "Angel", "Dragon";
+	for (.@i = 0; .@i < getarraysize(.@element_kr$); ++.@i) {
+		// Element damage IDs have an unused paired defense ID between entries.
+		.OptionKR$[37 + 2 * .@i] = .@element_kr$[.@i] + " 대상 물리 피해 %+d%%";
+		.OptionEN$[37 + 2 * .@i] = "Physical damage %+d%% against " + .@element_en$[.@i] + " targets";
+		.OptionKR$[57 + 2 * .@i] = .@element_kr$[.@i] + " 대상 마법 피해 %+d%%";
+		.OptionEN$[57 + 2 * .@i] = "Magic damage %+d%% against " + .@element_en$[.@i] + " targets";
+
+		.OptionKR$[97 + .@i] = .@race_kr$[.@i] + " 대상 물리 피해 %+d%%";
+		.OptionEN$[97 + .@i] = "Physical damage %+d%% against " + .@race_en$[.@i] + " monsters";
+		.OptionKR$[107 + .@i] = .@race_kr$[.@i] + " 대상 마법 피해 %+d%%";
+		.OptionEN$[107 + .@i] = "Magic damage %+d%% against " + .@race_en$[.@i] + " monsters";
+		.OptionKR$[127 + .@i] = .@race_kr$[.@i] + " 대상 물리 방어력 %d%% 무시";
+		.OptionEN$[127 + .@i] = "Ignore %d%% DEF of " + .@race_en$[.@i] + " monsters";
+		.OptionKR$[137 + .@i] = .@race_kr$[.@i] + " 대상 마법 방어력 %d%% 무시";
+		.OptionEN$[137 + .@i] = "Ignore %d%% MDEF of " + .@race_en$[.@i] + " monsters";
+	}
+
+	setarray .OptionKR$[147], "일반 몬스터 대상 물리 피해 %+d%%", "보스형 대상 물리 피해 %+d%%";
+	setarray .OptionEN$[147], "Physical damage %+d%% against normal monsters", "Physical damage %+d%% against bosses";
+	setarray .OptionKR$[151], "일반 몬스터 대상 마법 피해 %+d%%", "보스형 대상 마법 피해 %+d%%",
+		"일반 몬스터 물리 방어력 %d%% 무시", "보스형 물리 방어력 %d%% 무시",
+		"일반 몬스터 마법 방어력 %d%% 무시", "보스형 마법 방어력 %d%% 무시";
+	setarray .OptionEN$[151], "Magic damage %+d%% against normal monsters", "Magic damage %+d%% against bosses",
+		"Ignore %d%% DEF of normal monsters", "Ignore %d%% DEF of bosses",
+		"Ignore %d%% MDEF of normal monsters", "Ignore %d%% MDEF of bosses";
+	setarray .OptionKR$[163], "무기 크기 페널티 제거", "크리티컬 피해 %+d%%", "", "원거리 물리 피해 %+d%%", "", "회복량 %+d%%";
+	setarray .OptionEN$[163], "Remove weapon size penalty", "Critical damage %+d%%", "", "Ranged physical damage %+d%%", "", "Healing %+d%%";
+	setarray .OptionKR$[170], "변동 캐스팅 %d%% 감소", "스킬 후딜레이 %d%% 감소", "스킬 SP 소모 %d%% 감소";
+	setarray .OptionEN$[170], "Variable cast time -%d%%", "After-cast delay -%d%%", "Skill SP cost -%d%%";
+	setarray .OptionKR$[176], "무기에 수속성 부여", "무기에 지속성 부여", "무기에 화속성 부여", "무기에 풍속성 부여",
+		"", "무기에 성속성 부여", "무기에 암속성 부여";
+	setarray .OptionEN$[176], "Water weapon element", "Earth weapon element", "Fire weapon element", "Wind weapon element",
+		"", "Holy weapon element", "Shadow weapon element";
+	.OptionKR$[185] = "무기 파괴 불가";
+	.OptionEN$[185] = "Indestructible weapon";
+	return;
+
 OnInit:
+	callsub S_InitOptions;
 	.MaterialCount = 3; // Supported range: 1-12.
 	.ZenyCost = 1000000;
 	setnpcnameen "Vicious Mind Reroll", "Vicious Mind#needvm", 1;
