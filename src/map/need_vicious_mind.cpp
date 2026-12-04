@@ -41,6 +41,8 @@ enum result : int32 {
 	not_saved = -4,
 	reload_required = -5,
 	bad_options = -6,
+	persisted_zeny_differs = -7,
+	persisted_inventory_differs = -8,
 };
 
 struct selection {
@@ -306,7 +308,7 @@ result persist(map_session_data& sd, const s_need_vicious_mind_session& ctx, con
 		char_table.c_str(), cid, sd.status.account_id) != SQL_SUCCESS)
 		return unavailable;
 	if (!sql_one(sql.get(), zeny) || zeny != std::to_string(sd.status.zeny))
-		return not_saved;
+		return persisted_zeny_differs;
 
 	std::vector<uint32> ids;
 	for (const auto& selected : ctx.selected) {
@@ -314,7 +316,7 @@ result persist(map_session_data& sd, const s_need_vicious_mind_session& ctx, con
 		if (id < 0)
 			return unavailable;
 		if (id == 0 || id > UINT32_MAX)
-			return not_saved;
+			return persisted_inventory_differs;
 		ids.push_back(static_cast<uint32>(id));
 	}
 
@@ -432,6 +434,13 @@ int32 need_vicious_mind_list(script_state* st, map_session_data& sd, bool materi
 		setd_sub_num(st, &sd, ".@vm_slot", row, i + 1, nullptr);
 		setd_sub_str(st, &sd, ".@vm_option_list$", row, options(it, false).c_str(), nullptr);
 	}
+	// Give freshly obtained weapons a normal save while the player chooses
+	// equipment. The final barrier still drains the save and verifies the
+	// persisted rows and Zeny. Saving here also preserves the final check for
+	// changes that happen during selection.
+	if (!material && !ctx->rows.empty() && chrif_isconnected())
+		chrif_save(&sd, CSAVE_INVENTORY | CSAVE_CART);
+
 	return static_cast<int32>(ctx->rows.size());
 }
 
@@ -544,8 +553,12 @@ int32 need_vicious_mind_finish(script_state* st, map_session_data& sd) {
 		force_reload(sd);
 		return reload_required;
 	}
+	if (outcome == persisted_zeny_differs)
+		return reject(not_saved, "persisted_zeny_differs", &after);
+	if (outcome == persisted_inventory_differs)
+		return reject(not_saved, "persisted_inventory_differs", &after);
 	if (outcome != success)
-		return reject(outcome, outcome == not_saved ? "persisted_snapshot_differs" : "database_rejected", &after);
+		return reject(outcome, "database_rejected", &after);
 
 	audit(sd, *ctx, &after, "success", "committed");
 	if (!publish(sd, *ctx, after)) {
