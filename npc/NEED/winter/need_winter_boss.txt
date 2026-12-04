@@ -272,7 +272,7 @@ S_Tick:
 		if (.@now >= .@t - 600 && .@now < .@t - 300 && .ann != .@rk) {
 			.ann = .@rk;
 			if (!callfunc("F_WT_Halted", "BOSS"))
-				announcelang "[겨울 축제] 10분 뒤 겨울의 침략자 '" + callfunc("F_WT_BossName$", .@b) + "' 출현! 5분 전부터 루티 루돌프에게서 입장할 수 있어요.", "[Winter Festival] Winter Invader '" + callfunc("F_WT_BossName$", .@b) + "' appears in 10 minutes! Entry opens 5 minutes before, via Rudolph in Lutie.", bc_all, "0x99CCFF";
+				announcelang "[겨울 축제] 10분 뒤 겨울의 침략자 '" + callfunc("F_WT_BossName$", .@b) + "' 출현! 5분 전부터 루티에 루돌프에게서 입장할 수 있어요.", "[Winter Festival] Winter Invader '" + callfunc("F_WT_BossName$", .@b) + "' appears in 10 minutes! Entry opens 5 minutes before, via Rudolph in Lutie.", bc_all, "0x99CCFF";
 		}
 		if (.state == 0 && .@now >= .@t - 300 && .@now < .@t) {
 			query_sql("SELECT COUNT(*) FROM `need_winter_boss_round` WHERE `round_key`=" + .@rk, .@have);
@@ -332,7 +332,7 @@ S_Open:
 	.settled = 0;
 	query_sql("INSERT INTO `need_winter_boss_round` (`round_key`,`day`,`slot`,`boss`,`state`,`open_epoch`) VALUES (" + .rk + "," + .day + "," + getarg(2) + "," + .boss + ",'O'," + needwinterclock(0) + ")");
 	callfunc "F_WT_Log", "BOSS", "OPEN", 0, 0, 0, 0, "R" + .rk, "boss=" + .boss + " iid=" + .iid;
-	announcelang "[겨울 축제] 겨울의 침략자 '" + callfunc("F_WT_BossName$", .boss) + "' 입장 시작! 루티 루돌프에게 말을 거세요. (5분 뒤 마감)", "[Winter Festival] Winter Invader '" + callfunc("F_WT_BossName$", .boss) + "' entry is open! Talk to Rudolph in Lutie. (closes in 5 minutes)", bc_all, "0x99CCFF";
+	announcelang "[겨울 축제] 겨울의 침략자 '" + callfunc("F_WT_BossName$", .boss) + "' 입장 시작! 루티에 루돌프에게 말을 거세요. (5분 뒤 마감)", "[Winter Festival] Winter Invader '" + callfunc("F_WT_BossName$", .boss) + "' entry is open! Talk to Rudolph in Lutie. (closes in 5 minutes)", bc_all, "0x99CCFF";
 	return;
 
 S_Fight:
@@ -387,7 +387,7 @@ S_Fail:
 	query_sql("UPDATE `need_winter_boss_round` SET `state`='X',`end_epoch`=" + needwinterclock(0) + ",`note`='" + escape_sql(.@why$) + "' WHERE `round_key`=" + .rk);
 	callfunc "F_WT_Log", "BOSS", "FAIL", 0, 0, 0, 0, "R" + .rk, .@why$;
 	if (.iid > 0)
-		instanceannouncelang .iid, "[겨울의 침략자] 이번 회차는 실패했어요. 보상 횟수는 쓰이지 않았어요. 30초 뒤 루티로 돌아갑니다.", "[Winter Invaders] This round failed. No reward count was used. Back to Lutie in 30 seconds.", bc_map, "0xFF9966";
+		instanceannouncelang .iid, "[겨울의 침략자] 이번 회차는 실패했어요. 보상 횟수는 쓰이지 않았어요. 30초 뒤 루티에로 돌아갑니다.", "[Winter Invaders] This round failed. No reward count was used. Back to Lutie in 30 seconds.", bc_map, "0xFF9966";
 	.close_at = needwinterclock(0) + 30;
 	return;
 
@@ -409,7 +409,7 @@ OnBossDead:
 	.settled = 1;
 	.state = 3;
 	killmonsterall .map$;
-	instanceannouncelang .iid, "[겨울의 침략자] " + callfunc("F_WT_BossName$", .boss) + " 처치! 정산 중... 60초 뒤 루티로 돌아갑니다.", "[Winter Invaders] " + callfunc("F_WT_BossName$", .boss) + " defeated! Settling... back to Lutie in 60 seconds.", bc_map, "0x66FF66";
+	instanceannouncelang .iid, "[겨울의 침략자] " + callfunc("F_WT_BossName$", .boss) + " 처치! 정산 중... 60초 뒤 루티에로 돌아갑니다.", "[Winter Invaders] " + callfunc("F_WT_BossName$", .boss) + " defeated! Settling... back to Lutie in 60 seconds.", bc_map, "0x66FF66";
 	.@me = playerattached();
 	if (.@me)
 		detachrid;
