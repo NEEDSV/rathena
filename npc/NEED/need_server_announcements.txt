@@ -1,0 +1,62 @@
+// NEED server-wide notices at :00 and :30 (map-server time).
+-	script	NEED_Server_Announcements	-1,{
+	end;
+
+OnInit:
+	setarray .NoticeKR$[0],
+		"공식 디스코드에서 최신 소식과 패치 내역을 확인하세요. https://discord.gg/vTGfSDMJp",
+		"NEED 공식 홈페이지에서 서버 소식과 접속 안내를 확인하세요. https://needro.win",
+		"IP를 우회하여 보상을 수령하는 행위는 금지입니다.",
+		"RateMyServer에 NEED Ragnarok Online 플레이 후기를 남겨 주세요! https://ratemyserver.net/index.php?page=serverstat&page_num=1&serid=23574&url_sname=NEED+Ragnarok+Online",
+		"친구들에게 NEED를 소개하고, 함께하는 커뮤니티에도 서버 소식을 알려 주세요!",
+		"새로 오신 분들이 잘 적응할 수 있도록 질문에 답해 주고, 파티에도 초대해 주세요!",
+		"궁금한 점은 게임 내 가이드나 NEED 위키를 참고해 주세요.";
+	setarray .NoticeEN$[0],
+		"Join our official Discord for news and patch notes. https://discord.gg/vTGfSDMJp",
+		"Visit the official NEED website for news and connection info. https://needro.win",
+		"Bypassing IP restrictions to claim rewards is prohibited.",
+		"Share your NEED Ragnarok Online experience on RateMyServer! https://ratemyserver.net/index.php?page=serverstat&page_num=1&serid=23574&url_sname=NEED+Ragnarok+Online",
+		"Invite your friends to NEED and spread the word in your communities!",
+		"Help new players settle in by answering questions and inviting them to your party!",
+		"Have a question? Check the in-game guide or the NEED Wiki. https://wiki.needro.win/";
+	end;
+
+OnMinute00:
+OnMinute30:
+	.@eventIndex = getarraysize(.NoticeKR$);
+	.@count = .@eventIndex;
+	if ($NEED_EVHUB_ON && callfunc("F_NEED_EventHub_Running"))
+		.@count++;
+
+	// Draw each eligible notice once per round. The optional event is last.
+	.@eligible = (1 << .@count) - 1;
+	.@available = .@eligible & ~.Seen;
+	if (!.@available) {
+		.Seen = 0;
+		.@available = .@eligible & ~.Last;
+	}
+
+	for (.@i = 0; .@i < .@count; .@i++) {
+		if (.@available & (1 << .@i)) {
+			.@choices[.@size] = .@i;
+			.@size++;
+		}
+	}
+	.@pick = .@choices[rand(.@size)];
+	.Last = 1 << .@pick;
+	.Seen |= .Last;
+
+	if (.@pick == .@eventIndex) {
+		.@kr$ = "이벤트가 진행 중입니다! @needevent에서 참여 방법과 보상을 확인하세요.";
+		.@en$ = "An event is underway! Use @needevent for details and rewards.";
+		if ($NEED_EVHUB_MOD$ == "F_NEED_HW26_Hub") {
+			.@kr$ = "2026 할로윈 " + .@kr$;
+			.@en$ = "The 2026 Halloween Event is underway! Use @needevent for details and rewards.";
+		}
+	} else {
+		.@kr$ = .NoticeKR$[.@pick];
+		.@en$ = .NoticeEN$[.@pick];
+	}
+	announcelang "[NEED 공지] " + .@kr$, "[NEED Notice] " + .@en$, bc_all;
+	end;
+}
