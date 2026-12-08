@@ -692,8 +692,8 @@ dali,100,147,3	script	차원 이동 장치#gefma::Dimensional Device#gefma	PORTAL,{
 
 	if (.@cooldown == 0 || .@cooldown == 1) {
 		mes .@n$;
-		mes needtr("지금은 다시 입장할 수 없습니다.", "This is a solo instance. Please form a");
-		mes needtr("퀘스트 창에서 남은 대기 시간을 확인해 주세요.", "solo party before continuing.");
+		mes needtr("지금은 다시 입장할 수 없습니다.", "You cannot enter again yet.");
+		mes needtr("퀘스트 창에서 남은 대기 시간을 확인해 주세요.", "Check the remaining cooldown in your quest window.");
 		end;
 	}
 
@@ -702,17 +702,12 @@ dali,100,147,3	script	차원 이동 장치#gefma::Dimensional Device#gefma	PORTAL,{
 		erasequest 9316;
 
 	.@party_id = getcharid(1);
-	.@p_name$ = getpartyname(.@party_id);
-
-	getpartymember(.@party_id, 0);
-	.@GPPartySize = $@partymembercount;
-
-	if (!.@party_id || !is_party_leader() || .@GPPartySize > 1) {
+	if (!.@party_id || !is_party_leader()) {
 		mes .@n$;
-		mes needtr("이곳은 개인별 도전 공간입니다.", "This is a solo instance. Please form a");
-		mes needtr("1인 파티를 구성한 후 진행해 주세요.", "solo party before continuing.");
+		mes needtr("게펜 마법 대회는 파티장만 혼자 입장할 수 있습니다.", "Only the party leader can enter this solo tournament.");
 		end;
 	}
+	.@p_name$ = getpartyname(.@party_id);
 
 	// 인던 DB ID 15의 현재 IP 보상 횟수 확인
 	.@remaining = instance_ip_reward_remaining(.@instance_db_id);
@@ -749,6 +744,12 @@ dali,100,147,3	script	차원 이동 장치#gefma::Dimensional Device#gefma	PORTAL,{
 			end;
 
 		case 2:
+			if (getcharid(1) != .@party_id || !is_party_leader()) {
+				mes .@n$;
+				mes needtr("게펜 마법 대회는 파티장만 혼자 입장할 수 있습니다.", "Only the party leader can enter this solo tournament.");
+				end;
+			}
+
 			if (BaseLevel < 90) {
 				mes .@n$;
 				mes needtr("계속 진행하시려면", "You must be base");
@@ -785,7 +786,26 @@ dali,100,147,3	script	차원 이동 장치#gefma::Dimensional Device#gefma	PORTAL,{
 				end;
 			}
 
-			switch (instance_enter(.@md_name$)) {
+			.@instance_id = instance_id(IM_PARTY);
+			if (.@instance_id > 0 && instance_live_info(ILI_NAME, .@instance_id) == .@md_name$) {
+				// Bind each new reservation to its creator, even if party leadership changes.
+				.@entrant_id = getinstancevar('gmt_entrant_id, .@instance_id);
+				if (!.@entrant_id) {
+					// Reservations created before this change still require a one-person party.
+					getpartymember(.@party_id, 0);
+					if ($@partymembercount == 1) {
+						.@entrant_id = getcharid(0);
+						setinstancevar('gmt_entrant_id, .@entrant_id, .@instance_id);
+					}
+				}
+				if (.@entrant_id != getcharid(0)) {
+					mes .@n$;
+					mes needtr("이 대회장은 예약한 파티장만 입장할 수 있습니다.", "Only the party leader who reserved this arena can enter.");
+					end;
+				}
+			}
+
+			switch (instance_enter(.@md_name$, -1, -1, getcharid(0), .@instance_id)) {
 				case 3:
 					mes .@n$;
 					mes needtr("알 수 없는 오류가 발생했습니다.", "An unknown error has occurred.");
@@ -889,25 +909,20 @@ dali,98,141,3	script	에밋 화이트	4_M_KHKYEL,{
 	}
 
 	.@party_id = getcharid(1);
-	.@p_name$ = getpartyname(.@party_id);
-
-	getpartymember(.@party_id, 0);
-	.@GPPartySize = $@partymembercount;
-
-	if (!.@party_id || !is_party_leader() || .@GPPartySize > 1) {
+	if (!.@party_id || !is_party_leader()) {
 		mes .@n$;
-		mes needtr("이곳은 개인별 도전 공간입니다.", "This is a solo instance. Please form a");
-		mes needtr("1인 파티를 구성한 후 진행해 주세요.", "solo party before continuing.");
+		mes needtr("게펜 마법 대회는 파티장만 혼자 입장할 수 있습니다.", "Only the party leader can enter this solo tournament.");
 		end;
 	}
+	.@p_name$ = getpartyname(.@party_id);
 
 	// 퀘스트 9316 쿨타임 확인
 	.@cooldown = checkquest(9316, PLAYTIME);
 
 	if (.@cooldown == 0 || .@cooldown == 1) {
 		mes .@n$;
-		mes needtr("아직 차원 이동 장치가 안정되지 않았습니다.", "You need to be a party leader");
-		mes needtr("퀘스트 창에서 남은 대기 시간을 확인해 주세요.", "solo party before continuing.");
+		mes needtr("아직 차원 이동 장치가 안정되지 않았습니다.", "The Dimensional Device has not stabilized yet.");
+		mes needtr("퀘스트 창에서 남은 대기 시간을 확인해 주세요.", "Check the remaining cooldown in your quest window.");
 		end;
 	}
 
@@ -982,6 +997,12 @@ dali,98,141,3	script	에밋 화이트	4_M_KHKYEL,{
 			end;
 
 		case 2:
+			if (getcharid(1) != .@party_id || !is_party_leader()) {
+				mes .@n$;
+				mes needtr("게펜 마법 대회는 파티장만 혼자 입장할 수 있습니다.", "Only the party leader can enter this solo tournament.");
+				end;
+			}
+
 			// 확인 창을 보고 있는 사이 횟수가 변경됐을 수 있으므로 재조회
 			.@remaining = instance_ip_reward_remaining(.@instance_db_id);
 			.@limit = instance_ip_reward_limit(.@instance_db_id);
@@ -1007,7 +1028,8 @@ dali,98,141,3	script	에밋 화이트	4_M_KHKYEL,{
 					erasequest .@i;
 			}
 
-			if (instance_create(.@md_name$) < 0) {
+			.@instance_id = instance_create(.@md_name$);
+			if (.@instance_id < 1) {
 				mes .@n$;
 				mes needtr("파티 이름: ", "Party Name: ") + .@p_name$;
 				mes needtr("파티장: ", "Party Leader: ") + strcharinfo(0);
@@ -1016,6 +1038,7 @@ dali,98,141,3	script	에밋 화이트	4_M_KHKYEL,{
 				end;
 			}
 
+			setinstancevar('gmt_entrant_id, getcharid(0), .@instance_id);
 			mes .@n$;
 			mes needtr("차원 이동 장치가 활성화되었습니다.", "The Dimensional Device has been activated.");
 			end;
