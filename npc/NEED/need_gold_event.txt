@@ -118,6 +118,14 @@ OnClock1800:
 	end;
 
 OnClock2000:
+	.@day = gettime(DT_DAYOFWEEK);
+	if (.@day == SATURDAY || .@day == SUNDAY)
+		end;
+
+	if (.@day == FRIDAY) {
+		callsub S_SetBGOn, "[핫타임] 주말 전장 금화 핫타임이 시작되었습니다! 월요일 02:00까지 전장 금화 보상이 2배로 지급됩니다.", "[Hot Time] The weekend Battleground Gold Coin hot time has begun! Gold Coin rewards are doubled until Monday at 02:00 server time.";
+		end;
+	}
 	callsub S_SetBGOn, "[핫타임] 전장 금화 보상 상승 핫타임이 시작되었습니다! 02:00까지 전장 금화 보상이 2배로 지급됩니다.", "[Hot Time] The Battleground Gold Coin reward hot time has begun! Until 02:00, Battleground Gold Coin rewards are doubled.";
 	end;
 	
@@ -129,9 +137,10 @@ OnClock2300:
 	callsub S_SetBGOff2, "[더블 핫타임] 전장 휘장 보상 상승 핫타임이 종료되었습니다.", "[Double Hot Time] The Battleground badge reward hot time has ended.";
 	end;
 
-// 7월 12일 00:00 전장 종료
 OnClock0200:
-	callsub S_SetBGOff, "[핫타임] 전장 금화 보상 증가 핫타임이 종료되었습니다.", "[Hot Time] The Battleground Gold Coin reward hot time has ended.";
+	.@day = gettime(DT_DAYOFWEEK);
+	if (.@day != SATURDAY && .@day != SUNDAY)
+		callsub S_SetBGOff, "[핫타임] 전장 금화 보상 증가 핫타임이 종료되었습니다.", "[Hot Time] The Battleground Gold Coin reward hot time has ended.";
 	if (gettimestr("%Y%m%d", 9) == "20260823") {
 		callsub S_SetHuntOn, "[이벤트] 사냥 금화 드랍률 상승 이벤트가 시작되었습니다! 08:00까지 몬스터 처치 시 금화 획득 확률이 증가합니다.", "[Event] The Gold Coin drop rate event has begun! Until 08:00, your chance to obtain Gold Coins from defeating monsters is increased.";
 	}
@@ -160,7 +169,9 @@ OnCommand:
 	mes "";
 	mes "자동 일정:";
 	mes "2026-07-11 12:00 ~ 18:00 사냥 1.2배";
-	mes "2026-07-11 18:00 ~ 2026-07-12 00:00 전장 2배";
+	mes "전장 금화 2배 (서버 시간)";
+	mes "월~목 20:00 ~ 다음 날 02:00";
+	mes "금요일 20:00 ~ 월요일 02:00";
 	next;
 
 	switch(select(
@@ -256,16 +267,14 @@ OnCommand:
 S_SyncSchedule:
 	.@announce_flag = getarg(0);
 	.@ymd$ = gettimestr("%Y%m%d", 9);
-	.@hour = gettime(3);
+	.@hour = gettime(DT_HOUR);
+	.@day = gettime(DT_DAYOFWEEK);
 
 	.@hunt_should_on = 0;
-	.@bg_should_on = 0;
+	.@bg_should_on = (.@day == SATURDAY || .@day == SUNDAY || .@hour >= 20 || .@hour < 2);
 
 	if (.@ymd$ == "20260711" && .@hour >= 12 && .@hour < 18)
 		.@hunt_should_on = 1;
-
-	if (.@ymd$ == "20260711" && .@hour >= 18)
-		.@bg_should_on = 1;
 
 	if (.@hunt_should_on) {
 		if (.@announce_flag)
