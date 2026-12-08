@@ -27,7 +27,8 @@ lasa_in01,161,67,6	script	홀그렌	4_M_03,{
 	mes needtr("어떤 제련 서비스를 이용하시겠습니까?", "Which refine service would you like to use?");
 	next;
 
-	switch(select(needtr("일반 제련", "Normal Refine"),needtr("안전 제련", "Safe Refine"),needtr("제련권 사용", "Use a Refine Ticket"),needtr("취소", "Cancel")))
+	.@blessing_menu$ = getbattleflag("feature.refineui") ? needtr("축복 합산 제련", "Refine with Combined Blessings") : "";
+	switch(select(needtr("일반 제련", "Normal Refine"),needtr("안전 제련", "Safe Refine"),needtr("제련권 사용", "Use a Refine Ticket"),.@blessing_menu$,needtr("취소", "Cancel")))
 	{
 		case 1:
 			if (getbattleflag("feature.refineui")) {
@@ -45,6 +46,17 @@ lasa_in01,161,67,6	script	홀그렌	4_M_03,{
 
 		case 3:
 			callfunc "F_RefineTime";
+			end;
+
+		case 4:
+			if (!getbattleflag("feature.refineui"))
+				close;
+			mes needtr("귀속 축복과 일반 축복을 합산하고 귀속 축복부터 사용합니다.", "Account-bound and regular blessings are counted together. Bound blessings are used first.");
+			mes needtr("장비를 선택하면 채팅창에 필요한 축복 수량이 표시됩니다. 제련할 때마다 축복이 소모됩니다.", "Select equipment to see the required blessings in chat. Blessings are used on every attempt.");
+			if (select(needtr("계속", "Continue"), needtr("취소", "Cancel")) != 1)
+				close;
+			close2;
+			refineui(getcharid(0), 1);
 			end;
 
 		default:

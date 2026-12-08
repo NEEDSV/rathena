@@ -1410,7 +1410,7 @@ void clif_sale_amount( const sale_item_data* sale_item, const block_list* bl, en
 void clif_sale_open( map_session_data* sd );
 
 // Refine UI
-void clif_refineui_open( map_session_data* sd );
+void clif_refineui_open( map_session_data* sd, bool use_blessing = false );
 
 /**
  * Color Table

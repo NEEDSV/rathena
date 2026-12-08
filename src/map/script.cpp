@@ -27901,7 +27901,8 @@ BUILDIN_FUNC(refineui){
 	}
 
 	if( !sd->state.refineui_open ){
-		clif_refineui_open(sd);
+		const bool use_blessing = script_hasdata(st, 3) && script_getnum(st, 3) != 0;
+		clif_refineui_open(sd, use_blessing);
 	}
 
 	return SCRIPT_CMD_SUCCESS;
@@ -30143,7 +30144,7 @@ struct script_function buildin_func[] = {
 	BUILDIN_DEF(achievementupdate,"iii?"),
 
 	BUILDIN_DEF(getequiprefinecost,"iii?"),
-	BUILDIN_DEF(refineui,"?"),
+	BUILDIN_DEF(refineui,"??"),
 
 	BUILDIN_DEF2(round, "round", "ii"),
 	BUILDIN_DEF2(round, "ceil", "ii"),

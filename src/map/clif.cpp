@@ -23414,7 +23414,7 @@ TIMER_FUNC( clif_ping_timer ){
  * Opens the refine UI on the designated client.
  * 0aa0
  */
-void clif_refineui_open( map_session_data* sd ){
+void clif_refineui_open( map_session_data* sd, bool use_blessing ){
 #if PACKETVER >= 20161012
 	nullpo_retv( sd );
 
@@ -23425,6 +23425,7 @@ void clif_refineui_open( map_session_data* sd ){
 	clif_send( &p, sizeof( p ), sd, SELF );
 
 	sd->state.refineui_open = true;
+	sd->state.refineui_use_blessing = use_blessing;
 #endif
 }
 
@@ -23435,6 +23436,7 @@ void clif_refineui_open( map_session_data* sd ){
 void clif_parse_refineui_close( int32 fd, map_session_data* sd ){
 #if PACKETVER >= 20161012
 	sd->state.refineui_open = false;
+	sd->state.refineui_use_blessing = false;
 #endif
 }
 
@@ -23481,11 +23483,12 @@ void clif_refineui_info( map_session_data* sd, uint16 index ){
 
 	std::shared_ptr<s_refine_level_info> info = refine_db.findLevelInfo( *id, *item );
 
-	// No possibilities were found
-	if( info == nullptr ){
-		p->blacksmithBlessing = 0;
-	}else{
-		p->blacksmithBlessing = static_cast<decltype(p->blacksmithBlessing)>( info->blessing_amount );
+	// In protection mode the server selects the blessing stacks, so hide the client checkbox.
+	p->blacksmithBlessing = 0;
+	if( info != nullptr ){
+		if( !sd->state.refineui_use_blessing ){
+			p->blacksmithBlessing = static_cast<decltype(p->blacksmithBlessing)>( info->blessing_amount );
+		}
 
 		for( uint16 i = REFINE_COST_NORMAL, count = 0; i < REFINE_COST_MAX; i++ ){
 			std::shared_ptr<s_refine_cost> cost = util::umap_find( info->costs, i );
@@ -23506,6 +23509,17 @@ void clif_refineui_info( map_session_data* sd, uint16 index ){
 	}
 
 	clif_send( p, p->packetLength, sd, SELF );
+
+	if( sd->state.refineui_use_blessing ){
+		if( info == nullptr || info->blessing_amount == 0 ){
+			clif_displaymessage( fd, msg_txt( sd, 1901 ) );
+		}else{
+			char message[256];
+			safesnprintf( message, sizeof( message ), msg_txt( sd, 1900 ),
+				static_cast<unsigned int>( info->blessing_amount ), pc_inventory_count( sd, ITEMID_BLACKSMITH_BLESSING ) );
+			clif_displaymessage( fd, message );
+		}
+	}
 #endif
 }
 
@@ -23632,16 +23646,17 @@ void clif_parse_refineui_refine( int32 fd, map_session_data* sd ){
 	uint16 blacksmith_amount = 0;
 
 	// Check if the player has enough blacksmith blessings
-	if( p->blacksmithBlessing != 0 ){
+	if( p->blacksmithBlessing != 0 || sd->state.refineui_use_blessing ){
 		blacksmith_amount = info->blessing_amount;
 
-		// Player tried to use blacksmith blessing on a refine level, where it is not available
 		if( blacksmith_amount == 0 ){
+			clif_displaymessage( fd, msg_txt( sd, 1901 ) );
 			return;
 		}
 
-		// Check if the player has enough blacksmith blessings (NEED: bound and normal stacks together)
+		// Check the combined count before charging zeny or consuming any materials.
 		if( !need_collect_stacks( sd, ITEMID_BLACKSMITH_BLESSING, blacksmith_amount, blacksmith_stacks ) ){
+			clif_displaymessage( fd, msg_txt( sd, 1902 ) );
 			return;
 		}
 	}
