@@ -3319,8 +3319,28 @@ static void need_world_drop_on_kill(const need_world_drop_owner& owner, mob_data
 		return;
 	}
 
+	// NEED: 금요일 던전(1@md_gef) 반복 소환 몬스터 3660~3667 은 커스텀 월드 드랍에서 제외합니다 (Phase 4 D06 W2).
+	// 3142 와 같은 방식으로 NeedWorldDrop만 건너뛰고, 일반 mob_db 드랍/카드/원석/경험치/퀘스트/처치 카운트는 그대로입니다.
+	// MVP 3658/3659 는 이 범위 밖이라 MVP 백금화 처리는 기존 그대로입니다.
+	if (md->mob_id >= 3660 && md->mob_id <= 3667) {
+		need_world_drop_debug_log(owner, md, "none", 0, 0, 0, 0, 0, -1, 0, 0, "skip", "mob_id_excluded");
+		return;
+	}
+
 	const map_data *mapdata = map_getmapdata(md->m);
 	const char *map_name = mapdata != nullptr ? mapdata->name : "";
+
+	// NEED: 다크 일루젼(1605)은 원본 맵이 1@md_gef 인 실제 인스턴스 안에서만 제외합니다 (망자의 군주 슬레이브).
+	// 1605 는 다른 MVP 슬레이브·퀘스트·아레나에서도 쓰이므로 전역 제외하지 않습니다.
+	// instance_src_map 은 인스턴스 맵에서만 의미가 있어(일반 맵은 0) instance_id 를 먼저 확인합니다.
+	if (md->mob_id == 1605 && mapdata != nullptr && mapdata->instance_id > 0) {
+		const int16 friday_src_m = map_mapname2mapid("1@md_gef");
+
+		if (friday_src_m >= 0 && mapdata->instance_src_map == friday_src_m) {
+			need_world_drop_debug_log(owner, md, "none", 0, 0, 0, 0, 0, -1, 0, 0, "skip", "friday_instance_slave_excluded");
+			return;
+		}
+	}
 
 	if (md->db->mexp > 0) {
 		if (battle_config.need_world_drop_mvp_enable == 0) {
