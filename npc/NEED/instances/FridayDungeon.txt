@@ -1,0 +1,902 @@
+//===== rAthena Script =======================================
+//= Friday Memorial Dungeon
+//===== Description: =========================================
+//= [Walkthrough Conversion]
+//= Friday Memorial Dungeon
+//===== Changelogs: ==========================================
+//= 1.0 Initial release [Everade]
+//= 1.1 Clean-up [Capuche]
+//= NEED 2026-12-09 KR/EN 이식 (원본 npc/re/instances/FridayDungeon.txt blob dc0599a8)
+//=   - 게임 로직·수치·확률은 원본과 동일. 문자열만 needtr / *lang 으로 바꿈.
+//=   - NPC 고유명(::뒤, #뒤), 이벤트 라벨, duplicate, instance_npcname 참조는 원본 그대로.
+//=   - instance_announce 는 언어 분기가 없어 같은 인스턴스 맵 대상 mapannouncelang 으로 바꿈
+//=     (이 인스턴스는 맵이 1@md_gef 하나뿐이라 수신 대상이 같다).
+//=   - 인스턴스 키 "금요일 던전" = db/re/instance_db.yml Id 46 Name (NameEn: Friday Dungeon).
+//=   - 몬스터 소환 이름은 원본 영문 리터럴 유지 (운영자 결정 대기: 1단계 보고서 Q4).
+//============================================================
+
+gef_tower,57,170,3	script	메리 제이::Marry Jay	4_F_JOB_BLACKSMITH,{
+	if (BaseLevel < 130) {
+		mes needtr("[메리 제이]", "[Marry Jay]");
+		mes needtr("아직 레벨이 너무 낮아요. 130레벨이 되면 다시 와 주세요.", "Your base level is too low, come back when you hit level 130.");
+		close;
+	}
+	mes needtr("^ff0000던전 안에서 테이밍 등 몬스터를 다른 방식으로 처리하면 진행 횟수에 포함되지 않습니다. 참고해 주세요.^000000", "^ff0000If you do any monster processing, such as monster taming within the dungeon, it won't count towards your progress. Please take note.^000000");
+	next;
+	.@day = gettime(DT_DAYOFWEEK);
+	if (.@day != FRIDAY) {
+		mes needtr("[메리 제이]", "[Marry Jay]");
+		mes needtr("어머, 구경하러 오셨나요? 저는 요일 담당 중에서 금요일을 맡고 있는 메리 제이예요.", "Oh, a curious onlooker? I'm Marry Jay, the person in charge of Fridays among the days of the week.");
+		next;
+		select( needtr("언제 열리나요?", "When is the opening time?") );
+		mes needtr("[메리 제이]", "[Marry Jay]");
+		mes needtr("던전은 아래 시간에 열려요.", "The dungeon will be open during:");
+		mes needtr("^0000FF금요일 00:00 ~ 금요일 23:59^000000", "^0000FFFriday 00:00 ~ Friday 23:59^000000");
+		next;
+		mes needtr("[메리 제이]", "[Marry Jay]");
+		mes needtr("금요일에 다시 만나요~", "I hope to see you when Friday arrives~");
+		close;
+	}
+	.@md_name$ = "금요일 던전";
+
+	switch(checkquest(12379,PLAYTIME)) {
+	case -1:
+		break;
+	case 0:
+	case 1:
+		mes needtr("[메리 제이]", "[Marry Jay]");
+		mes needtr("죄송하지만 금요일 던전에 입장할 수 있는 기간이 지났어요.", "Sorry, but the entry period to the Friday Dungeon has expired.");
+		mes needtr("던전을 다시 이용할 수 있을 때까지 쉬면서 기다려 주세요.", "Take a rest while waiting for the dungeon to be available again.");
+		close;
+	case 2:
+		erasequest 12379;
+		mes needtr("[메리 제이]", "[Marry Jay]");
+		mes needtr("재입장 대기 시간이 끝났어요.", "The cooldown has expired.");
+		mes needtr("메모리얼 던전에 다시 입장할 수 있어요.", "You may re-enter the Memorial Dungeon.");
+		close;
+	}
+	mes needtr("[메리 제이]", "[Marry Jay]");
+	mes needtr("마침 잘 오셨어요.", "You came just in time.");
+	mes needtr("메모리얼 던전이 막 열릴 준비가 됐거든요.", "The memorial dungeon is just ready to be opened.");
+	mes needtr("지금 입장하시겠어요?", "Would you like to enter now?");
+	next;
+
+	if (is_party_leader() == true)
+		.@menu$ = needtr("금요일 메모리얼 준비", "Prepare Friday Memorial");
+
+	switch( select( .@menu$, needtr("금요일 메모리얼 입장", "Enter Friday Memorial"), needtr("취소", "Cancel") ) ) {
+	case 1:
+		instance_create(.@md_name$);
+		mes needtr("[메리 제이]", "[Marry Jay]");
+		mes needtr("메모리얼 던전이 생성되었어요.", "The Memorial Dungeon has been created.");
+		mes needtr("이제 입장하실 수 있어요.", "You may now enter.");
+		close;
+	case 2:
+		switch( instance_enter(.@md_name$) ) {
+		case IE_NOMEMBER:
+			if (is_party_leader() == true)
+				end;
+			mes needtr("파티원만 이 메모리얼 던전에 입장할 수 있습니다.", "Only party members can enter this Memorial dungeon.");
+			close;
+		case IE_NOINSTANCE:
+			if (is_party_leader() == true) {
+				mes needtr("등록된 메모리얼 던전이 없습니다.", "There is no Memorial Dungeon registered.");
+				close;
+			}
+			mes needtr("금요일 메모리얼 던전이 없습니다.", "The Friday Memorial Dungeon does not exist.");
+			mes needtr("파티장이 아직 메모리얼 던전을 생성하지 않았습니다.", "Your party leader has not yet created the Memorial dungeon.");
+			close;
+		case IE_OTHER:
+			mes needtr("알 수 없는 오류가 발생했습니다.", "An unknown error occurred.");
+			close;
+		case IE_OK:
+			mes needtr("[메리 제이]", "[Marry Jay]");
+			mes needtr("다녀오세요!", "Off you go!");
+			mapannouncelang "gef_tower", strcharinfo(0) + "님이 속한 파티 [" + getpartyname( getcharid(1) ) + "]가 금요일 던전에 입장했습니다.", strcharinfo(0) + " of the party, " + getpartyname( getcharid(1) ) + ", is entering the Friday Dungeon.", bc_map, "0x00FF99";
+			if (isbegin_quest(12379) < 1)
+				setquest 12379;
+			end;
+		}
+		end;
+	case 3:
+		mes needtr("[메리 제이]", "[Marry Jay]");
+		mes needtr("준비가 안 되셨나요?", "You have not prepared?");
+		mes needtr("어쩔 수 없죠.", "Can't really help it I guess");
+		close;
+	}
+	end;
+}
+
+//Instance
+1@md_gef,185,81	monster	Shining Plant	1083,1,1800000,900000
+
+1@md_gef,110,129,6	script	메리 제이::Marry Jay#0_1	4_F_JOB_BLACKSMITH,{
+	if (is_party_leader() == false)
+		end;
+	mes needtr("[메리 제이]", "[Marry Jay]");
+	mes needtr("이곳 환경을 준비하기 전에, 알맞은 난이도를 고를 기회를 드릴게요.", "Before we start setting up the environment here, we'll give you the chance to choose an appropriate difficulty level.");
+	mes needtr("제가 정할 수도 있지만, 실력에 따라 느끼는 난이도가 다 다르니까요.", "I could make my own choice, but each person handles it differently based on their abilities.");
+	next;
+	switch( select( needtr("취소", "Cancel"), "LV130 ~ 199", "LV200 + " ) ) {
+	case 1:
+		close;
+	case 2:
+		//MinLevel, Lich Lord, Nightmare, Jakk, Ghoul, Drainliar
+		'hard = 0;
+		setarray 'mob[0],130,3658,3660,3662,3664,3666;
+		break;
+	case 3:
+		if (BaseLevel < 200) {
+			mes needtr("[메리 제이]", "[Marry Jay]");
+			mes needtr("레벨이 200 미만이라 이 난이도는 선택할 수 없어요.", "You can't choose this difficulty, because your base level is below 200.");
+			close;
+		}
+		'hard = 1;
+		setarray 'mob[0],200,3659,3661,3663,3665,3667;
+		break;
+	}
+	if (BaseLevel < 'mob[0]) {
+		mes needtr("[메리 제이]", "[Marry Jay]");
+		mes needtr("레벨이 낮아서 이 난이도는 선택할 수 없어요. " + 'mob[0] + "레벨 이상이어야 해요.", "Your base level is too low to select this, you need to be level " + 'mob[0] + " or above.");
+		close;
+	}
+	close2;
+	npctalklang "이제 이곳은 사냥터가 될 거예요. 저는 밖으로 나가서 정문을 닫을게요.", "Now, this place is about to become a hunting ground. I'll get out and close the front door.";
+	sleep 4000;
+	npctalklang "행운을 빌어요~", "Good Luck~";
+	sleep 3000;
+	if ('step == 0) {
+		'step = 1;
+		donpcevent instance_npcname("md_gef_mobs_spawn") + "::OnStart";
+		disablenpc();
+		enablenpc instance_npcname("The Stranger#cadaver");
+		enablenpc instance_npcname("Bizzare Sculpture#boss");
+	}
+	end;
+}
+
+1@md_gef,1,1,6	script	md_gef_mobs_spawn	-1,{
+	end;
+OnStart:
+	.@npc_name$ = instance_npcname("md_gef_mobs_spawn");
+	monster 'map_md_gef$,0,0,"Nightmare",'mob[2],20, .@npc_name$ + "::OnNightmareDead";
+	monster 'map_md_gef$,0,0,"Jakk",'mob[3],30, .@npc_name$ + "::OnJakkDead";
+	monster 'map_md_gef$,0,0,"Ghoul",'mob[4],30, .@npc_name$ + "::OnGhoulDead";
+	monster 'map_md_gef$,0,0,"Drainliar",'mob[5],20, .@npc_name$ + "::OnDrainliarDead";
+	end;
+
+OnNightmareDead:
+	callsub( S_Mob, 'mob[2], "Nightmare", "OnNightmareDead" );
+OnJakkDead:
+	callsub( S_Mob, 'mob[3], "Jakk", "OnJakkDead" );
+OnGhoulDead:
+	callsub( S_Mob, 'mob[4], "Ghoul", "OnGhoulDead" );
+OnDrainliarDead:
+	callsub( S_Mob, 'mob[5], "Drainliar", "OnDrainliarDead" );
+
+S_Mob:
+	'count++;
+	if (('count % 100) == 0) {
+		'rand_chest++;
+		if ('rand_chest > 4)
+			'rand_chest = 1;
+		// Treasure Chest Spawn
+		donpcevent instance_npcname("#fd_box" + 'rand_chest) + "::OnStart";
+	}
+	sleep 10000;
+	monster 'map_md_gef$,0,0, getarg(1), getarg(0),1, instance_npcname("md_gef_mobs_spawn") + "::" + getarg(2);
+	end;
+
+OnInstanceInit:
+	'step = 0;
+	'hard = 0;
+	'count = 0;
+	'rand_chest = 0;
+	'freestones = 0;
+	'boss_actv = 0;
+	'map_md_gef$ = instance_mapname("1@md_gef");
+	end;
+}
+
+
+1@md_gef,110,129,6	script(DISABLED)	메리 제이::Mary Juj#0_2	4_F_JOB_BLACKSMITH,{
+	npctalklang "안녕하세요", "Hello";
+	end;
+}
+
+1@md_gef,183,222,5	script(DISABLED)	낯선 이::The Stranger#cadaver	4_TOWER_11,{
+	mes needtr("낯선 이의 시체다.", "It is a stranger's corpse.");
+	mes needtr("보물을 찾아 이곳을 헤매다 목숨을 잃은 모양이다.", "Perhaps he died while wandering in this place on the search for treasure.");
+	next;
+	if (select( needtr("마음을 가라앉힌다", "Calm down"), needtr("시체를 살펴본다", "Investigate the body") ) == 1) {
+		mes needtr("고인에 대한 예의를 지켜 시체를 그대로 두기로 했다.", "You respect the dead and decided to leave the body alone.");
+		close;
+	}
+	mes needtr("주머니 속에 급히 휘갈겨 쓴 쪽지를 보니, 이 모험가의 이름은 월터였던 것 같다.", "Looking at a hastily scribbled note in his pocket, perhaps the adventurer's name was Walter.");
+	next;
+	mes needtr("[모험가의 일지]", "[Adventurer's Log]");
+	mes needtr("내 이름은 월터. 앞으로 이곳을 찾아올 모험가들이 나와 같은 실수를 하지 않도록 이 글을 남긴다.", "My name is Walter. For the adventurers who will visit this place in the future, I'm leaving this so that you don't make the same mistake again.");
+	next;
+	mes needtr("[모험가의 일지]", "[Adventurer's Log]");
+	mes needtr("첫날, 나는 호기심에 근처에 있던 기묘한 조각상의 석판에 손을 얹었다.", "On the first day, I curiously put my hand on the slab of a strange Sculpture nearby.");
+	mes needtr("...그리고 깨워서는 안 될 것을 깨우고 말았다.", "...and I awokened something that I should not have.");
+	next;
+	mes needtr("[모험가의 일지]", "[Adventurer's Log]");
+	mes needtr("되살아난 고대의 왕이 지금 내 앞을 배회하고 있다.", "Right now the revived ancient king is wandering in front of me.");
+	mes needtr("아마 생전의 기억은 없는 것 같다.", "Perhaps he has no memories of his previous life.");
+	mes needtr("확실한 건 하나, 그는 나를 죽일 것이다.", "One thing is certain, he will kill me.");
+	next;
+	mes needtr("[모험가의 일지]", "[Adventurer's Log]");
+	mes needtr("앞으로 이곳을 찾을 모험가들이여, 부디 나와 같은 실수를 하지 않기를 바란다.", "To the adventurers who will visit this place in the future, I hope you do not make the same mistake as me.");
+	mes needtr("수상한 석판을 보더라도 관심을 두지 말고 그냥 지나가라.", "If you do see a suspicious slab, do not show any interest and pass by it.");
+	next;
+	mes needtr("[모험가의 일지]", "[Adventurer's Log]");
+	mes needtr("다시 말하지만, 어떤 유혹이 있더라도 절대 석판을 만지지 마라.", "Again, never touch the slab. Whatever temptation you may have.");
+	if ('freestones != 0)
+		close;
+	next;
+	mes needtr("시체에서 세공용 원석 몇 개가 떨어졌다. 이곳을 탐험하며 모은 것 같다.", "Several craft stones fall from his body. They were probably collected while exploring this place.");
+	close2;
+	if ('freestones == 0) {
+		'freestones = 1;
+		if ('hard == 1)
+			.@num = rand(7,9);
+		else
+			.@num = rand(5,7);
+		for ( .@i = 0; .@i < .@num; ++.@i )
+			makeitem 25235,1, 'map_md_gef$, rand(181,183), rand(221,224);
+	}
+	end;
+}
+
+1@md_gef,199,73,0	script(DISABLED)	기묘한 조각상::Bizzare Sculpture#boss	CLEAR_NPC,{
+	if ('count < 100) {
+		mes needtr("먼지가 잔뜩 쌓인 이상한 조각상이다. 수상한 점은 보이지 않는다.", "It is a strange sculpture with a lot of dust piled up. I don't see anything suspicious.");
+		close;
+	}
+	if ('boss_actv >= 1) {
+		mes needtr("세공용 원석이 강한 힘에 녹아 홈에 들러붙어 있다.", "Craft Stones have been melted by a powerful force into the sockets.");
+		mes needtr("한동안은 홈을 사용할 수 없을 것 같다.", "Seems like the sockets can't be used for a while.");
+		close;
+	}
+	mes needtr("어느 순간 쌓여 있던 먼지가 흩어지더니, 조각상 아래 석판에 움푹 팬 홈 10개가 드러났다.", "At some point, the accumulated dust scatters, and 10 hollow holes are visible on the slab under the sculpture.");
+	next;
+	mes needtr("10개의 홈은 하나하나가 세공용 원석이 꼭 맞게 들어갈 크기로 보인다.", "Each of the 10 hollow sockets seem to perfectly fit a craft stone.");
+	next;
+	if (select( needtr("무시한다", "Ignore"), needtr("세공용 원석을 넣어 본다", "Try inserting craft stones") ) == 1)
+		end;
+	if (countitem(25235) < 10) {
+		mes needtr("세공용 원석이 강한 힘에 녹아 홈에 들러붙어 있다.", "Craft Stones have been melted by a powerful force into the sockets.");
+		mes needtr("한동안은 홈을 사용할 수 없을 것 같다.", "Seems like the sockets can't be used for a while.");
+		close;
+	}
+	mes needtr("홈에 세공용 원석을 넣자 밝은 빛을 내며 녹아내린다.", "When you insert a craft stone into a hole, it emits a bright light and melts.");
+	next;
+	delitem 25235,10;
+	specialeffect EF_ANGELUS;
+
+	if (rand(1,10) == 10) {
+		mes needtr("주변 공기가 무언가 달라진 것 같다.", "Something seems to have changed in the air around me.");
+		mapannouncelang 'map_md_gef$, "망자의 군주 : 누가 나를 깨웠느냐? 직접 만나 그 이유를 물어보겠다.", "Lord of the Dead: Who Awakened Me? I will meet you in person and ask you why.", bc_map, "0xFFFF00";
+		if ('boss_actv == 0) {
+			'boss_actv = 1;
+			monster 'map_md_gef$,210,110,"Lich King",'mob[1],1;
+		}
+	}
+	else {
+		mes needtr("하지만 그 밖에는 아무 일도 일어나지 않았다.", "But nothing else happened.");
+		close2;
+		if ('boss_actv == 0) {
+			disablenpc();	// Disable NPC for 5 minutes when MVP didn't spawn.
+			initnpctimer;
+		}
+		end;
+	}
+	close;
+
+OnTimer300000:
+	stopnpctimer;
+	enablenpc();
+	end;
+}
+
+
+// Treasure Chest Reward
+1@md_gef,212,212,3	script(DISABLED)	#fd_box1	4_TREASURE_BOX,{
+	specialeffect EF_COIN;
+	disablenpc();
+	stopnpctimer;
+	sleep 500;
+
+	if ('hard == 1)
+		.@num = rand(7,9);
+	else
+		.@num = rand(5,7);
+
+	.@npc_name$ = strnpcinfo(2);
+
+	if (.@npc_name$ == "fd_box1") {
+		for ( .@i = 0; .@i < .@num; ++.@i )
+			makeitem 25235,1, 'map_md_gef$, rand(210,214), rand(210,214);
+	}
+	if (.@npc_name$ == "fd_box2") {
+		for ( .@i = 0; .@i < .@num; ++.@i )
+			makeitem 25235,1, 'map_md_gef$, rand(188,192), rand(54,58);
+	}
+	if (.@npc_name$ == "fd_box3") {
+		for ( .@i = 0; .@i < .@num; ++.@i )
+			makeitem 25235,1, 'map_md_gef$, rand(47,51), rand(55,59);
+	}
+	if (.@npc_name$ == "fd_box4") {
+		for ( .@i = 0; .@i < .@num; ++.@i )
+			makeitem 25235,1, 'map_md_gef$, rand(42,46), rand(209,213);
+	}
+	end;
+
+OnStart:
+	enablenpc();
+	mapannouncelang 'map_md_gef$, "던전 어딘가에 보물상자가 나타났습니다. 잠시 후 사라지니 서둘러 찾아보세요.", "A treasure chest appeared somewhere in the dungeon. It'll disappear after a while, so let's find it.", bc_map, "0xff5500";
+	initnpctimer;
+	end;
+OnTimer180000:	//3min before chest disappears
+	disablenpc();
+	stopnpctimer;
+	end;
+}
+1@md_gef,190,56,3	duplicate(#fd_box1)	#fd_box2	4_TREASURE_BOX
+1@md_gef,49,57,3	duplicate(#fd_box1)	#fd_box3	4_TREASURE_BOX
+1@md_gef,44,211,3	duplicate(#fd_box1)	#fd_box4	4_TREASURE_BOX
+
+
+//Merchant
+gef_tower,57,167,3	script	아마추어 수집가::Amateur Collector#pa0829	1_F_01,{
+	disable_items;
+	function F_equip_menu;
+	function F_enchant;
+
+	if (checkweight(1201,1) == 0) {
+		mes needtr("소지품 종류가 너무 많습니다. 인벤토리를 정리해 주세요.", "You have too many kinds of objects. Clear your inventory.");
+		close;
+	}
+	if (MaxWeight - Weight < 10000) {
+		mes needtr("소지품이 너무 무거워 진행할 수 없습니다. 인벤토리를 정리해 무게를 줄여 주세요.", "Can't continue because you have too many heavy objects. Reduce your total weight by clearing your inventory.");
+		close;
+	}
+	mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+	mes needtr(mesitemlink(25235, false) + "을(를) 가져오시면 장신구에 멋진 효과를 인챈트해 드릴게요!", "If you bring me a " + mesitemlink(25235, false) + ", I can enchant a wonderful effect on your accessory!");
+	next;
+	switch( select( needtr("세공용 원석으로 무엇을 할 수 있나요?", "What can you do with the Crafting Stone?"), needtr("장신구 인챈트", "Accessory Enchantment"), needtr("인챈트 초기화", "Reset Enchant") ) ) {
+	case 1:
+		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+		mes needtr("던전에서 나오는 값비싼 원석을 받고 제 솜씨를 발휘해 드리고 있어요. 아직 초보지만 실력은 쓸 만하답니다.", "I trade expensive stones from the dungeon in exchange for my craftsmanship. I'm still a beginner, but my skills are passable.");
+		mes needtr("잘 부탁드려요.", "Please take care of me.");
+		next;
+		if (select( needtr("전에 들은 얘기예요.", "I've heard this before."), needtr("말씀해 보세요.", "I'm listening.") ) == 1) {
+			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+			mes needtr("그래요?", "Is that so?");
+			close;
+		}
+		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+		mes needtr("세공용 원석을 사용하면 장신구 하나에 능력을 인챈트할 수 있어요.", "By using the Craft Stone, I can enchant one of your accessories with abilities.");
+		next;
+		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+		mes needtr(mesitemlink(25235, false) + " 10개와 100,000 제니가 필요해요.", "I need 10 x " + mesitemlink(25235, false) + " and 100,000 Zeny.");
+		mes needtr("인챈트는 실패하지 않아요.", "There is no failure in the enchantment process.");
+		next;
+		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+		mes needtr("다만 ^0000FF장신구에 랜덤 옵션이 있다면 인챈트 후 랜덤 옵션은 사라져요.^000000", "However ^0000FFif the accessory has a random option, the random option will be removed after enchantment.^000000");
+		next;
+		select( needtr("또 다른 건요?", "Anything else?") );
+		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+		mes needtr("장신구에 박힌 카드는 인챈트 후에도 그대로 남아요.", "Cards slotted to the accessory will remain after the enchantement.");
+		next;
+		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+		mes needtr("초기화도 할 수 있지만, 아직 능숙하다고는 못 하겠어요.", "A reset is possible, but I can't say that I'm experienced.");
+		mes needtr("성공 확률은 이래요.", "My success rate is:");
+		mes needtr("왕의 수호 반지: 80%", "Royal Ring: 80%");
+		mes needtr("그 밖의 장신구: 20%", "Other Accessory: 20%");
+		next;
+		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+		mes needtr("^0000FF장신구에 랜덤 옵션이 있다면 초기화 후 랜덤 옵션은 사라져요.^000000", "^0000FFIf the accessory has a random option, the random option will be removed after initialization.^000000");
+		close;
+	case 2:
+		.@type = 1;
+		.@type_name$ = needtr("인챈트", "enchant");
+		break;
+	case 3:
+		.@type = 2;
+		.@type_name$ = needtr("초기화", "reset");
+		break;
+	}
+
+	.@slot = F_equip_menu();
+	.@equip_id = getequipid(.@slot);
+	setarray .@equip_card[0], getequipcardid(.@slot,0), getequipcardid(.@slot,1), getequipcardid(.@slot,2), getequipcardid(.@slot,3);
+    copyarray .@card[0], .@equip_card[0], 4;
+	
+	switch( .@equip_id ) {
+	case 0:
+		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+		mes needtr("장신구를 착용해 주세요.", "Please equip your accessory.");
+		close;
+	case 28483:
+	case 2601:
+	case 2602:
+	case 2603:
+	case 2605:
+	case 2607:
+	case 2608:
+	case 2609:
+	case 2610:
+	case 2611:
+	case 2612:
+	case 2613:
+	case 2614:
+	case 2615:
+	case 2616:
+	case 2617:
+	case 2618:
+	case 2619:
+	case 2620:
+	case 2621:
+	case 2622:
+	case 2623:
+	case 2625:
+	case 2626:
+	case 2627:
+	case 2628:
+	case 2636:
+	case 2637:
+	case 2638:
+	case 2639:
+	case 2640:
+	case 2641:
+	case 2645:
+	case 2648:
+	case 2649:
+	case 2650:
+	case 2651:
+	case 2652:
+	case 2653:
+	case 2654:
+	case 2655:
+	case 2656:
+	case 2658:
+	case 2663:
+	case 2664:
+	case 2665:
+	case 2666:
+	case 2667:
+	case 2671:
+	case 2680:
+	case 2692:
+	case 2700:
+	case 2701:
+	case 2702:
+	case 2703:
+	case 2712:
+	case 2714:
+	case 2715:
+	case 2716:
+	case 2718:
+	case 2719:
+	case 2720:
+	case 2721:
+	case 2722:
+	case 2723:
+	case 2724:
+	case 2725:
+	case 2726:
+	case 2727:
+	case 2728:
+	case 2729:
+	case 2730:
+	case 2731:
+	case 2732:
+	case 2736:
+	case 2737:
+	case 2743:
+	case 2744:
+	case 2745:
+	case 2746:
+	case 2747:
+	case 2748:
+	case 2749:
+	case 2766:
+	case 2767:
+	case 2768:
+	case 2769:
+	case 2770:
+	case 2771:
+	case 2772:
+	case 2773:
+	case 2774:
+	case 2777:
+	case 2778:
+	case 2779:
+	case 2780:
+	case 2781:
+	case 2783:
+	case 2784:
+	case 2787:
+	case 2788:
+	case 2789:
+	case 2790:
+	case 2794:
+	case 2795:
+	case 2800:
+	case 2801:
+	case 2802:
+	case 2803:
+	case 2804:
+	case 2805:
+	case 2807:
+	case 2808:
+	case 2809:
+	case 2810:
+	case 2826:
+	case 2827:
+	case 2843:
+	case 2853:
+	case 2854:
+	case 2881:
+	case 2956:
+		break;
+	default:
+		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+		mes needtr(mesitemlink(.@equip_id, false) + "은(는) " + .@type_name$ + "할 수 없는 장신구예요.", "I cannot " + .@type_name$ + " this " + mesitemlink(.@equip_id, false) + " accessory.");
+		close;
+	}
+
+	if (.@type == 1) {	// enchant
+		switch( .@equip_id ) {
+		case 28483:	//Royal Ring Enchantment
+			if (.@equip_card[2] != 0) {
+				mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+				mes needtr(mesitemlink(.@equip_id, false) + "은(는) 이미 최대로 인챈트되어 있어요.", "The " + mesitemlink(.@equip_id, false) + " already has maximum enchantment.");
+				mes needtr("더 이상은 작업할 수 없어요.", "I cannot work on this any further.");
+				close;
+			}
+			.@pos = .@equip_card[3] != 0 ? 2 : 3;
+			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+			mes needtr("인챈트 종류를 골라 주세요~", "Please select an enchantment type~");
+			next;
+			switch( select( needtr("물리", "Physical"), needtr("마법", "Magical"), needtr("원거리", "Ranged") ) ) {
+			case 1:
+				if (.@pos == 2)
+					.@equip_card[2] = F_enchant(2);
+				else
+					.@equip_card[3] = F_enchant(3);
+				break;
+			case 2:
+				if (.@pos == 2)
+					.@equip_card[2] = F_enchant(4);
+				else
+					.@equip_card[3] = F_enchant(5);
+				break;
+			case 3:
+				if (.@pos == 2)
+					.@equip_card[2] = F_enchant(6);
+				else
+					.@equip_card[3] = F_enchant(7);
+				break;
+			}
+			if (.@pos == 2) {
+				mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+				mes needtr(mesitemlink(.@equip_id, false) + "을(를) 강화하시겠어요?", "Are you sure to enhance the " + mesitemlink(.@equip_id, false) + "?");
+				mes needtr("^0000FF실패할 확률은 없어요^000000.", "^0000FFThere is a no chance of failure^000000.");
+				next;
+				if (select( needtr("네, 진행해 주세요", "Yes, please proceed"), needtr("취소", "Cancel") ) == 2)
+					end;
+			}
+			if (countitem(25235) < 10) {
+				mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+				mes needtr(mesitemlink(25235, false) + " 10개를 가져와 주세요.", "Please bring me 10 x " + mesitemlink(25235, false) + ".");
+				close;
+			}
+			if (Zeny < 100000) {
+				mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+				mes needtr("100,000 제니가 필요해요!", "I need 100,000 zeny!");
+				close;
+			}
+			delitem 25235,10; //Catalyst
+			Zeny -= 100000;
+
+			// anti-hack
+			if (callfunc("F_IsEquipIDHack", .@slot, .@equip_id) || callfunc("F_IsEquipCardHack", .@slot, .@card[0], .@card[1], .@card[2], .@card[3]))
+				end;
+
+			delequip .@slot;
+			specialeffect2 EF_REPAIRWEAPON;
+			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+			mes needtr(mesitemlink(.@equip_id, false) + " 인챈트에 성공했어요!!", "The " + mesitemlink(.@equip_id, false) + " has been enchanted!!");
+			getitem2 .@equip_id,1,1,0,0,.@equip_card[0],.@equip_card[1],.@equip_card[2],.@equip_card[3];
+			close;
+
+		default:	// Normal Accessory Enchantment
+			if (.@equip_card[3] != 0) {
+				mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+				mes needtr(mesitemlink(.@equip_id, false) + "에는 이미 인챈트가 되어 있어요.", "The " + mesitemlink(.@equip_id, false) + " already has an enchant.");
+				mes needtr("더 이상은 작업할 수 없어요.", "I cannot work on this any further.");
+				close;
+			}
+			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+			mes needtr(mesitemlink(.@equip_id, false) + "을(를) 강화하시겠어요?", "Are you sure you want to enhance the " + mesitemlink(.@equip_id, false) + "?");
+			mes needtr("^0000FF실패할 확률은 없어요^000000.", "^0000FFThere is a no chance of failure^000000.");
+			next;
+			if (select( needtr("네, 진행해 주세요", "Yes, please proceed"), needtr("취소", "Cancel")) == 2)
+				end;
+			if (countitem(25235) < 10) {
+				mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+				mes needtr(mesitemlink(25235, false) + " 10개를 가져와 주세요.", "Please bring me 10 x " + mesitemlink(25235, false) + ".");
+				close;
+			}
+			if (Zeny < 100000) {
+				mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+				mes needtr("100,000 제니가 필요해요!", "I need 100,000 zeny!");
+				close;
+			}
+			delitem 25235,10; //Catalyst
+			Zeny -= 100000;
+
+			// anti-hack
+			if (callfunc("F_IsEquipIDHack", .@slot, .@equip_id) || callfunc("F_IsEquipCardHack", .@slot, .@card[0], .@card[1], .@card[2], .@card[3]))
+				end;
+
+			delequip .@slot;
+			.@enchant = F_enchant(1);
+			specialeffect2 EF_REPAIRWEAPON;
+			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+			mes needtr(mesitemlink(.@equip_id, false) + "에 " + mesitemlink(.@enchant, false) + " 인챈트를 부여했어요.", "The " + mesitemlink(.@equip_id, false) + " has been enchanted with " + mesitemlink(.@enchant, false) + ".");
+			getitem2 .@equip_id,1,1,0,0,.@equip_card[0],.@equip_card[1],.@equip_card[2],.@enchant;
+			close;
+		}
+		end;
+	}
+	else {	// reset
+		if (.@equip_id == 28483) {
+			.@pos = 2;
+			.@success = 80;	// success royal
+		} else {
+			.@pos = 3;
+			.@success = 20;	// success normal
+		}
+		if (.@equip_card[.@pos] == 0) {
+			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+			mes needtr(mesitemlink(.@equip_id, false) + "은(는) 아직 최대로 인챈트되지 않았어요.", "The " + mesitemlink(.@equip_id, false) + " is not at its maximum enchantment.");
+			mes needtr("이 장신구는 초기화할 수 없어요.", "I cannot reset this accessory.");
+			close;
+		}
+		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+		mes needtr(mesitemlink(.@equip_id, false) + "의 모든 인챈트 효과를 제거할까요?", "All enchanted effects will be removed from the " + mesitemlink(.@equip_id, false) + "?");
+		mes needtr("^FF0000성공 확률은 " + .@success + "%예요. 초기화에 실패하면 장신구가 파괴돼요!^000000", "^FF0000There is a " + .@success + "% chance of success. The accessory will be destroyed if the reset fails!^000000");
+		next;
+		if (select( needtr("나중에 다시 올게요", "I'll be back later"), needtr("진행해 주세요", "Please proceed")) == 1)
+			end;
+		if (countitem(25235) < 10) {
+			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+			mes needtr(mesitemlink(25235, false) + " 10개를 가져와 주세요.", "Please bring me 10 x " + mesitemlink(25235, false) + "");
+			close;
+		}
+		if (Zeny < 100000) {
+			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+			mes needtr("100,000 제니가 필요해요!", "I need 100,000 zeny!");
+			close;
+		}
+		delitem 25235,10; //Catalyst
+		Zeny -= 100000;
+
+		// anti-hack
+		if (callfunc("F_IsEquipIDHack", .@slot, .@equip_id) || callfunc("F_IsEquipCardHack", .@slot, .@card[0], .@card[1], .@card[2], .@card[3]))
+			end;
+
+		delequip .@slot;
+		if (rand(100) > .@success) {
+			specialeffect2 EF_SUI_EXPLOSION;
+			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+			mes needtr("이런...", "Darn it...");
+			mes needtr("실패해서 장신구가 파괴되고 말았어요. 정말 죄송해요.", "I have failed and the accessory has been destroyed. I'm so sorry.");
+			close;
+		}
+		specialeffect2 EF_REPAIRWEAPON;
+		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+		mes needtr("성공했어요.", "I have succeeded.");
+		mes needtr(mesitemlink(.@equip_id, false) + "이(가) 초기화되었어요.", "The " + mesitemlink(.@equip_id, false) + " has been initialized.");
+		getitem2 .@equip_id,1,1,0,0,.@equip_card[0],.@equip_card[1],0,0;
+		close;
+	}
+	end;
+
+function	F_equip_menu {
+	.@l$ = getitemname(getequipid(EQI_ACC_L));
+	.@r$ = getitemname(getequipid(EQI_ACC_R));
+	.@acc_l$ = .@l$ == "null" ? "" : needtr("왼쪽 장신구 - ", "Left Acc - ") + .@l$;
+	.@acc_r$ = .@r$ == "null" ? "" : needtr("오른쪽 장신구 - ", "Right Acc - ") + .@r$;
+
+	switch( select( .@acc_l$, .@acc_r$ ) ) {
+	case 1:
+		.@slot = EQI_ACC_L;
+		break;
+	case 2:
+		.@slot = EQI_ACC_R;
+		break;
+	}
+	return .@slot;
+}
+
+function	F_enchant {
+	.@type = getarg(0);
+
+	switch(.@type) {
+	case 1: //Normal Enchant
+		.@i = rand(920);
+			 if (.@i < 30) .@enchant = 4701; //STR+2
+		else if (.@i < 60) .@enchant = 4702; //STR+3
+		else if (.@i < 90) .@enchant = 4703; //STR+4
+		else if (.@i < 120) .@enchant = 4711; //INT+2
+		else if (.@i < 150) .@enchant = 4712; //INT+3
+		else if (.@i < 180) .@enchant = 4713; //INT+4
+		else if (.@i < 210) .@enchant = 4721; //DEX+2
+		else if (.@i < 240) .@enchant = 4722; //DEX+3
+		else if (.@i < 270) .@enchant = 4723; //DEX+4
+		else if (.@i < 300) .@enchant = 4731; //AGI+2
+		else if (.@i < 330) .@enchant = 4732; //AGI+3
+		else if (.@i < 360) .@enchant = 4733; //AGI+4
+		else if (.@i < 390) .@enchant = 4741; //VIT+2
+		else if (.@i < 420) .@enchant = 4742; //VIT+3
+		else if (.@i < 450) .@enchant = 4743; //VIT+4
+		else if (.@i < 480) .@enchant = 4796; //HP+200
+		else if (.@i < 510) .@enchant = 4798; //HP+400
+		else if (.@i < 540) .@enchant = 4792; //DEF+6
+		else if (.@i < 570) .@enchant = 4794; //DEF+12
+		else if (.@i < 600) .@enchant = 4800; //SP+50
+		else if (.@i < 630) .@enchant = 4801; //SP+100
+		else if (.@i < 660) .@enchant = 4786; //MDEF+2
+		else if (.@i < 690) .@enchant = 4787; //MDEF+4
+		else if (.@i < 710) .@enchant = 4861; //MHP+1%
+		else if (.@i < 730) .@enchant = 4862; //MHP+2%
+		else if (.@i < 750) .@enchant = 4929; //MSP+1%
+		else if (.@i < 770) .@enchant = 4882; //ATK+1%
+		else if (.@i < 790) .@enchant = 4883; //MATK+1%
+		else if (.@i < 800) .@enchant = 4817; //Sharp2
+		else if (.@i < 810) .@enchant = 4816; //Sharp3
+		else if (.@i < 815) .@enchant = 4843; //Sharp4
+		else if (.@i < 825) .@enchant = 29047; //Fatal
+		else if (.@i < 835) .@enchant = 4863; //Fatal1Lv
+		else if (.@i < 840) .@enchant = 4864; //Fatal2Lv
+		else if (.@i < 850) .@enchant = 4832; //Expert Archer1
+		else if (.@i < 860) .@enchant = 4813; //Spell3
+		else if (.@i < 870) .@enchant = 4812; //Spell4
+		else if (.@i < 875) .@enchant = 4826; //Spell5
+		else if (.@i < 885) .@enchant = 4805; //Archbishop1Lv
+		else if (.@i < 895) .@enchant = 4850; //Heal Amount2
+		else if (.@i < 905) .@enchant = 4809; //Fighting Spirit3
+		else if (.@i < 915) .@enchant = 4808; //Fighting Spirit4
+		else .@enchant = 4820; //Fighting Spirit5
+		break;
+	case 2: //Royal Physical Slot 3
+		.@i = rand(225);
+			 if (.@i < 30) .@enchant = 4809; //Fighting Spirit3
+		else if (.@i < 60) .@enchant = 4808; //Fighting Spirit4
+		else if (.@i < 70) .@enchant = 4820; //Fighting Spirit5
+		else if (.@i < 80) .@enchant = 4821; //Fighting Spirit6
+		else if (.@i < 85) .@enchant = 4822; //Fighting Spirit7
+		else if (.@i < 115) .@enchant = 4818; //Sharp1
+		else if (.@i < 145) .@enchant = 4817; //Sharp2
+		else if (.@i < 155) .@enchant = 4816; //Sharp3
+		else if (.@i < 165) .@enchant = 4843; //Sharp4
+		else if (.@i < 170) .@enchant = 4844; //Sharp5
+		else if (.@i < 200) .@enchant = 4819; //Atk1
+		else if (.@i < 210) .@enchant = 4766; //ATK+2%
+		else if (.@i < 215) .@enchant = 4767; //ATK+3%
+		else if (.@i < 220) .@enchant = 4807; //Atk Speed1
+		else .@enchant = 4842; //Atk Speed2
+		break;
+	case 3: //Royal Physical Slot 4
+		.@i = rand(375);
+			 if (.@i < 50) .@enchant = 4702; //STR+3
+		else if (.@i < 100) .@enchant = 4703; //STR+4
+		else if (.@i < 110) .@enchant = 4704; //STR+5
+		else if (.@i < 120) .@enchant = 4705; //STR+6
+		else if (.@i < 125) .@enchant = 4706; //STR+7
+		else if (.@i < 175) .@enchant = 4732; //AGI+3
+		else if (.@i < 225) .@enchant = 4733; //AGI+4
+		else if (.@i < 235) .@enchant = 4734; //AGI+5
+		else if (.@i < 245) .@enchant = 4735; //AGI+6
+		else if (.@i < 250) .@enchant = 4736; //AGI+7
+		else if (.@i < 300) .@enchant = 4742; //VIT+3
+		else if (.@i < 350) .@enchant = 4743; //VIT+4
+		else if (.@i < 360) .@enchant = 4744; //VIT+5
+		else if (.@i < 370) .@enchant = 4745; //VIT+6
+		else .@enchant = 4746; //VIT+7
+		break;
+	case 4: //Royal Magical Slot 3
+		.@i = rand(230);
+			 if (.@i < 30) .@enchant = 4813; //Spell3
+		else if (.@i < 60) .@enchant = 4812; //Spell4
+		else if (.@i < 70) .@enchant = 4826; //Spell5
+		else if (.@i < 80) .@enchant = 4827; //Spell6
+		else if (.@i < 85) .@enchant = 4828; //Spell7
+		else if (.@i < 115) .@enchant = 4929; //MSP+1%
+		else if (.@i < 145) .@enchant = 4805; //Archbishop1Lv
+		else if (.@i < 155) .@enchant = 4850; //Archbishop2Lv
+		else if (.@i < 165) .@enchant = 4851; //Archbishop3Lv
+		else if (.@i < 170) .@enchant = 4852; //Archbishop4Lv
+		else if (.@i < 200) .@enchant = 4883; //MATK + 1%
+		else if (.@i < 210) .@enchant = 4896; //MATK + 2%
+		else if (.@i < 215) .@enchant = 4897; //MATK + 3%
+		else if (.@i < 225) .@enchant = 4760; //MATK 1Lv
+		else .@enchant = 4761; //MATK 2Lv
+		break;
+	case 5: //Royal Magical Slot 4
+		.@i = rand(375);
+			 if (.@i < 50) .@enchant = 4712; //INT+3
+		else if (.@i < 100) .@enchant = 4713; //INT+4
+		else if (.@i < 110) .@enchant = 4714; //INT+5
+		else if (.@i < 120) .@enchant = 4715; //INT+6
+		else if (.@i < 125) .@enchant = 4716; //INT+7
+		else if (.@i < 175) .@enchant = 4722; //DEX+3
+		else if (.@i < 225) .@enchant = 4723; //DEX+4
+		else if (.@i < 235) .@enchant = 4724; //DEX+5
+		else if (.@i < 245) .@enchant = 4725; //DEX+6
+		else if (.@i < 250) .@enchant = 4726; //DEX+7
+		else if (.@i < 300) .@enchant = 4742; //VIT+3
+		else if (.@i < 350) .@enchant = 4743; //VIT+4
+		else if (.@i < 360) .@enchant = 4744; //VIT+5
+		else if (.@i < 370) .@enchant = 4745; //VIT+6
+		else .@enchant = 4746; //VIT+7
+		break;
+	case 6: //Royal Ranged Slot 3
+		.@i = rand(225);
+			 if (.@i < 30) .@enchant = 29047; //Fatal
+		else if (.@i < 60) .@enchant = 4863; //Fatal1Lv
+		else if (.@i < 70) .@enchant = 4864; //Fatal2Lv
+		else if (.@i < 80) .@enchant = 4865; //Fatal3Lv
+		else if (.@i < 85) .@enchant = 4866; //Fatal4Lv
+		else if (.@i < 115) .@enchant = 4818; //Sharp1
+		else if (.@i < 145) .@enchant = 4817; //Sharp2
+		else if (.@i < 155) .@enchant = 4816; //Sharp3
+		else if (.@i < 165) .@enchant = 4843; //Sharp4
+		else if (.@i < 170) .@enchant = 4844; //Sharp5
+		else if (.@i < 200) .@enchant = 4832; //Expert Archer1
+		else if (.@i < 210) .@enchant = 4833; //Expert Archer2
+		else if (.@i < 215) .@enchant = 4834; //Expert Archer3
+		else if (.@i < 220) .@enchant = 4807; //Atk Speed1
+		else .@enchant = 4842; //Atk Speed2
+		break;
+	case 7: //Royal Ranged Slot 4
+		.@i = rand(375);
+			 if (.@i < 50) .@enchant = 4732; //AGI+3
+		else if (.@i < 100) .@enchant = 4733; //AGI+4
+		else if (.@i < 110) .@enchant = 4734; //AGI+5
+		else if (.@i < 120) .@enchant = 4735; //AGI+6
+		else if (.@i < 125) .@enchant = 4736; //AGI+7
+		else if (.@i < 175) .@enchant = 4722; //DEX+3
+		else if (.@i < 225) .@enchant = 4723; //DEX+4
+		else if (.@i < 235) .@enchant = 4724; //DEX+5
+		else if (.@i < 245) .@enchant = 4725; //DEX+6
+		else if (.@i < 250) .@enchant = 4726; //DEX+7
+		else if (.@i < 300) .@enchant = 4752; //LUK+3
+		else if (.@i < 350) .@enchant = 4753; //LUK+4
+		else if (.@i < 360) .@enchant = 4754; //LUK+5
+		else if (.@i < 370) .@enchant = 4755; //LUK+6
+		else .@enchant = 4756; //LUK+7
+		break;
+	}
+	return .@enchant;
+}
+}
+
+// NEED: English display names for EN sessions (display only; exname / #tag / labels untouched).
+// Instance duplicates inherit the base NPC's English name (npc.cpp).
+-	script	NEED NpcName EN Friday	-1,{
+	end;
+OnInit:
+	setnpcnameen "Marry Jay","Marry Jay",1;
+	setnpcnameen "Marry Jay","Marry Jay#0_1",1;
+	setnpcnameen "Mary Juj","Mary Juj#0_2",1;
+	setnpcnameen "The Stranger","The Stranger#cadaver",1;
+	setnpcnameen "Bizzare Sculpture","Bizzare Sculpture#boss",1;
+	setnpcnameen "Amateur Collector","Amateur Collector#pa0829",1;
+	end;
+}
