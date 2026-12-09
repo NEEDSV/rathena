@@ -506,6 +506,7 @@ gef_tower,57,167,3	script	아마추어 수집가::Amateur Collector#pa0829	1_F_01,{
 	function F_equip_state;
 	function F_state_msg;
 	function F_final_check;
+	function F_regrant;
 
 	if (checkweight(1201,1) == 0) {
 		mes needtr("소지품 종류가 너무 많습니다. 인벤토리를 정리해 주세요.", "You have too many kinds of objects. Clear your inventory.");
@@ -772,10 +773,12 @@ gef_tower,57,167,3	script	아마추어 수집가::Amateur Collector#pa0829	1_F_01,{
 				break;
 			}
 			.@refine = getequiprefinerycnt(.@slot);
+			// NEED 5단계 T22: 새 장신구를 먼저 지급하고 실제로 늘었는지 확인한 뒤에만 원래 장신구·재료·제니를 정리한다.
+			if (!F_regrant(.@equip_id, .@refine, .@equip_card[0], .@equip_card[1], .@equip_card[2], .@equip_card[3]))
+				close;
+			delequip .@slot;
 			delitem 25235,10; //Catalyst
 			Zeny -= 100000;
-			delequip .@slot;
-			getitem2 .@equip_id,1,1,.@refine,0,.@equip_card[0],.@equip_card[1],.@equip_card[2],.@equip_card[3];
 			logmes "NEED FridayDungeon enchant: item " + .@equip_id + " uid " + .@uid$ + " slot " + (.@pos + 1) + " -> " + .@equip_card[.@pos] + " cards " + .@equip_card[0] + "," + .@equip_card[1] + "," + .@equip_card[2] + "," + .@equip_card[3];
 			specialeffect2 EF_REPAIRWEAPON;
 			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
@@ -804,10 +807,12 @@ gef_tower,57,167,3	script	아마추어 수집가::Amateur Collector#pa0829	1_F_01,{
 			// 여기부터 대기 없이 한 번에 실행: 결과 결정 - 차감 - 교체
 			.@enchant = F_enchant(1);
 			.@refine = getequiprefinerycnt(.@slot);
+			// NEED 5단계 T22: 지급 확인 뒤 정리 (위와 같음)
+			if (!F_regrant(.@equip_id, .@refine, .@equip_card[0], .@equip_card[1], .@equip_card[2], .@enchant))
+				close;
+			delequip .@slot;
 			delitem 25235,10; //Catalyst
 			Zeny -= 100000;
-			delequip .@slot;
-			getitem2 .@equip_id,1,1,.@refine,0,.@equip_card[0],.@equip_card[1],.@equip_card[2],.@enchant;
 			logmes "NEED FridayDungeon enchant: item " + .@equip_id + " uid " + .@uid$ + " slot 4 -> " + .@enchant + " cards " + .@equip_card[0] + "," + .@equip_card[1] + "," + .@equip_card[2] + "," + .@enchant;
 			specialeffect2 EF_REPAIRWEAPON;
 			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
@@ -843,15 +848,15 @@ gef_tower,57,167,3	script	아마추어 수집가::Amateur Collector#pa0829	1_F_01,{
 			end;
 		if (!F_final_check(.@slot, .@equip_id, .@uid$, .@card[0], .@card[1], .@card[2], .@card[3]))
 			close;
-		// 여기부터 대기 없이 한 번에 실행: 차감 - 판정 - 교체/파괴
+		// 여기부터 대기 없이 한 번에 실행: 판정 - (실패) 차감·파괴 / (성공) 지급 확인 - 차감·교체
 		.@refine = getequiprefinerycnt(.@slot);
-		delitem 25235,10; //Catalyst
-		Zeny -= 100000;
-		delequip .@slot;
 		// NEED: D09 A / B3 - rand(100) 은 0~99. 원본 "rand(100) > 성공률" 은 실제 81%/21% 였다.
 		//       ">=" 로 고쳐 성공 = 0 ~ (성공률-1) 정확히 80% / 20%.
 		.@roll = rand(100);
 		if (.@roll >= .@success) {
+			delitem 25235,10; //Catalyst
+			Zeny -= 100000;
+			delequip .@slot;
 			logmes "NEED FridayDungeon reset FAIL (destroyed): item " + .@equip_id + " uid " + .@uid$ + " roll " + .@roll + " / " + .@success + " cards " + .@card[0] + "," + .@card[1] + "," + .@card[2] + "," + .@card[3];
 			specialeffect2 EF_SUI_EXPLOSION;
 			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
@@ -865,7 +870,12 @@ gef_tower,57,167,3	script	아마추어 수집가::Amateur Collector#pa0829	1_F_01,{
 		} else {
 			.@equip_card[3] = 0;	// NEED: B6 일반 장신구는 4번만 비운다 (원본은 3번도 비웠다).
 		}
-		getitem2 .@equip_id,1,1,.@refine,0,.@equip_card[0],.@equip_card[1],.@equip_card[2],.@equip_card[3];
+		// NEED 5단계 T22: 지급 확인 뒤 정리. 지급에 실패하면 아무것도 바뀌지 않는다 (판정 결과도 적용하지 않음).
+		if (!F_regrant(.@equip_id, .@refine, .@equip_card[0], .@equip_card[1], .@equip_card[2], .@equip_card[3]))
+			close;
+		delequip .@slot;
+		delitem 25235,10; //Catalyst
+		Zeny -= 100000;
 		logmes "NEED FridayDungeon reset OK: item " + .@equip_id + " uid " + .@uid$ + " roll " + .@roll + " / " + .@success + " cards " + .@equip_card[0] + "," + .@equip_card[1] + "," + .@equip_card[2] + "," + .@equip_card[3];
 		specialeffect2 EF_REPAIRWEAPON;
 		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
@@ -976,6 +986,21 @@ function	F_final_check {
 		return 0;
 	}
 	return 1;
+}
+
+// NEED 5단계 T22: 결과 장신구를 먼저 지급한다. 이 엔진의 getitem2 는 실패해도 스크립트를 멈추지 않으므로
+// 개수로 성공을 확인한다. 1 = 지급됨(호출한 쪽이 원래 장신구·재료·제니를 정리), 0 = 지급 실패(아무것도 바꾸지 않음).
+// getarg: 0 = 아이템 ID, 1 = 제련, 2~5 = 카드 0~3
+function	F_regrant {
+	.@before = countitem(getarg(0));
+	getitem2 getarg(0),1,1,getarg(1),0,getarg(2),getarg(3),getarg(4),getarg(5);
+	if (countitem(getarg(0)) == .@before + 1)
+		return 1;
+	logmes "NEED FridayDungeon regrant FAILED, nothing deducted: item " + getarg(0) + " cards " + getarg(2) + "," + getarg(3) + "," + getarg(4) + "," + getarg(5);
+	mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+	mes needtr("장신구를 지급하지 못했어요. 재료와 제니, 장신구는 그대로예요.", "I could not give you the accessory. Your materials, zeny and accessory are untouched.");
+	mes needtr("인벤토리를 정리한 뒤 다시 와 주세요.", "Please clear your inventory and come back.");
+	return 0;
 }
 
 function	F_enchant {
