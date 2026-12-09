@@ -13,6 +13,13 @@
 //=     (이 인스턴스는 맵이 1@md_gef 하나뿐이라 수신 대상이 같다).
 //=   - 인스턴스 키 "금요일 던전" = db/re/instance_db.yml Id 46 Name (NameEn: Friday Dungeon).
 //=   - 몬스터 소환 이름은 원본 영문 리터럴 유지 (운영자 결정 대기: 1단계 보고서 Q4).
+//= NEED 2026-12-09 4단계 운영자 승인 정책 반영 (md/friday_dungeon_20261209/phase4)
+//=   - D03 상시 개방(요일 제한 제거), G01 입장 권리 = 퀘스트 12379 (매일 04:00 초기화, 캐릭터당, 일반·상급 공유).
+//=   - D11 같은 파티·같은 인스턴스 재입장 허용 (NEED_FD_IID / NEED_FD_KEY$ / NEED_FD_PARTY), B8 생성 결과 안내, B13.
+//=   - D02/G02 상급 Lv175, 참여자 전원 확인. D05 S1 원석 10개 확정 소환(인스턴스당 1회), B1/B2.
+//=   - D07/D09/Q07 인챈트 안전성: 귀속·대여·랜덤 옵션 거절, 차감 직전 재검사(B4/B5), 초기화 정확히 80%/20%(B3),
+//=     일반 초기화는 4번만(B6), 빈 슬롯 메뉴(B7), 반지 첫 인챈트 확인(B11). 인챈트 표·비용·성공률은 원본 그대로.
+//=   - D10 N1 몬스터 소환 이름 "--ja--" (DB 이름 + db/need/mob_name_en.yml).
 //============================================================
 
 gef_tower,57,170,3	script	메리 제이::Marry Jay	4_F_JOB_BLACKSMITH,{
@@ -23,41 +30,35 @@ gef_tower,57,170,3	script	메리 제이::Marry Jay	4_F_JOB_BLACKSMITH,{
 	}
 	mes needtr("^ff0000던전 안에서 테이밍 등 몬스터를 다른 방식으로 처리하면 진행 횟수에 포함되지 않습니다. 참고해 주세요.^000000", "^ff0000If you do any monster processing, such as monster taming within the dungeon, it won't count towards your progress. Please take note.^000000");
 	next;
-	.@day = gettime(DT_DAYOFWEEK);
-	if (.@day != FRIDAY) {
+	// NEED: D03 상시 개방 - 원본의 금요일 요일 검사를 없앴다. 던전 이름은 그대로 둔다.
+	.@md_name$ = "금요일 던전";
+	.@party_id = getcharid(1);
+	if (.@party_id < 1) {
 		mes needtr("[메리 제이]", "[Marry Jay]");
-		mes needtr("어머, 구경하러 오셨나요? 저는 요일 담당 중에서 금요일을 맡고 있는 메리 제이예요.", "Oh, a curious onlooker? I'm Marry Jay, the person in charge of Fridays among the days of the week.");
-		next;
-		select( needtr("언제 열리나요?", "When is the opening time?") );
-		mes needtr("[메리 제이]", "[Marry Jay]");
-		mes needtr("던전은 아래 시간에 열려요.", "The dungeon will be open during:");
-		mes needtr("^0000FF금요일 00:00 ~ 금요일 23:59^000000", "^0000FFFriday 00:00 ~ Friday 23:59^000000");
-		next;
-		mes needtr("[메리 제이]", "[Marry Jay]");
-		mes needtr("금요일에 다시 만나요~", "I hope to see you when Friday arrives~");
+		mes needtr("금요일 던전은 파티로만 입장할 수 있어요.", "The Friday Dungeon can only be entered with a party.");
+		mes needtr("파티를 만들거나 파티에 들어간 뒤 다시 와 주세요.", "Please create or join a party and come back.");
 		close;
 	}
-	.@md_name$ = "금요일 던전";
-
-	switch(checkquest(12379,PLAYTIME)) {
-	case -1:
-		break;
-	case 0:
-	case 1:
-		mes needtr("[메리 제이]", "[Marry Jay]");
-		mes needtr("죄송하지만 금요일 던전에 입장할 수 있는 기간이 지났어요.", "Sorry, but the entry period to the Friday Dungeon has expired.");
-		mes needtr("던전을 다시 이용할 수 있을 때까지 쉬면서 기다려 주세요.", "Take a rest while waiting for the dungeon to be available again.");
-		close;
-	case 2:
-		erasequest 12379;
-		mes needtr("[메리 제이]", "[Marry Jay]");
-		mes needtr("재입장 대기 시간이 끝났어요.", "The cooldown has expired.");
-		mes needtr("메모리얼 던전에 다시 입장할 수 있어요.", "You may re-enter the Memorial Dungeon.");
+	// NEED: 입장 권리 = 퀘스트 12379. quest_db 의 TimeLimit "4h" 는 '+' 가 없어 4시간이 아니라
+	//       "다음 04:00 만료" 다 (다른 인던과 같은 방식, G01). 권리는 입장에 성공했을 때만 기록한다.
+	//       만료된 기록이 있을 때만 지우고 같은 대화에서 계속 진행한다 (B13, 원본은 지운 뒤 대화를 끝냈다).
+	.@has_right = callsub(S_RefreshRight);
+	.@iid = instance_id(IM_PARTY);
+	.@live = (.@iid > 0 && instance_live_info(ILI_NAME, .@iid) == .@md_name$);
+	.@reentry = callsub(S_IsReentry, .@iid, .@live, .@party_id);
+	if (!.@has_right && !.@reentry) {
+		callsub S_NoRight;
 		close;
 	}
 	mes needtr("[메리 제이]", "[Marry Jay]");
-	mes needtr("마침 잘 오셨어요.", "You came just in time.");
-	mes needtr("메모리얼 던전이 막 열릴 준비가 됐거든요.", "The memorial dungeon is just ready to be opened.");
+	if (.@reentry) {
+		mes needtr("아까 들어갔던 금요일 던전이 아직 열려 있어요.", "The Friday Dungeon you entered earlier is still open.");
+		mes needtr("같은 던전으로는 다시 들어갈 수 있어요. 남은 시간은 그대로예요.", "You can go back into the same dungeon. The remaining time stays the same.");
+	} else {
+		mes needtr("마침 잘 오셨어요.", "You came just in time.");
+		mes needtr("메모리얼 던전이 막 열릴 준비가 됐거든요.", "The memorial dungeon is just ready to be opened.");
+		mes needtr("입장 기록은 매일 04:00에 초기화돼요.", "Entry records reset every day at 04:00.");
+	}
 	mes needtr("지금 입장하시겠어요?", "Would you like to enter now?");
 	next;
 
@@ -66,12 +67,73 @@ gef_tower,57,170,3	script	메리 제이::Marry Jay	4_F_JOB_BLACKSMITH,{
 
 	switch( select( .@menu$, needtr("금요일 메모리얼 입장", "Enter Friday Memorial"), needtr("취소", "Cancel") ) ) {
 	case 1:
-		instance_create(.@md_name$);
+		// NEED: select 동안 파티장·파티·권리가 바뀌었을 수 있어 다시 확인한다.
+		if (is_party_leader() == false || getcharid(1) != .@party_id) {
+			mes needtr("[메리 제이]", "[Marry Jay]");
+			mes needtr("파티장만 메모리얼 던전을 준비할 수 있어요.", "Only the party leader can prepare the Memorial Dungeon.");
+			close;
+		}
+		if (!callsub(S_RefreshRight)) {
+			callsub S_NoRight;
+			close;
+		}
+		// NEED: B8 생성 결과별 안내. 생성은 입장 권리를 쓰지 않는다.
+		.@new_iid = instance_create(.@md_name$);
+		if (.@new_iid > 0) {
+			.fd_key$[.@new_iid] = gettimetick(2) + "_" + .@new_iid + "_" + .@party_id;
+			.fd_hard[.@new_iid] = 0;
+			mes needtr("[메리 제이]", "[Marry Jay]");
+			mes needtr("메모리얼 던전이 생성되었어요.", "The Memorial Dungeon has been created.");
+			mes needtr("이제 입장하실 수 있어요.", "You may now enter.");
+			close;
+		}
 		mes needtr("[메리 제이]", "[Marry Jay]");
-		mes needtr("메모리얼 던전이 생성되었어요.", "The Memorial Dungeon has been created.");
-		mes needtr("이제 입장하실 수 있어요.", "You may now enter.");
+		switch( .@new_iid ) {
+		case -2:
+			mes needtr("파티 정보를 찾을 수 없어요. 파티를 확인한 뒤 다시 와 주세요.", "Your party could not be found. Please check your party and come back.");
+			break;
+		case -3:
+			mes needtr("이 파티에는 이미 메모리얼 던전이 있어요.", "Your party already has a Memorial Dungeon.");
+			mes needtr("지금 있는 던전이 끝나야 새로 준비할 수 있어요.", "You can prepare a new one after the current dungeon ends.");
+			break;
+		case -4:
+			mes needtr("지금은 메모리얼 던전을 더 만들 수 없어요. 잠시 후 다시 시도해 주세요.", "No more Memorial Dungeons can be created right now. Please try again later.");
+			break;
+		default:
+			mes needtr("메모리얼 던전을 만들지 못했어요. (오류 " + .@new_iid + ")", "The Memorial Dungeon could not be created. (Error " + .@new_iid + ")");
+			break;
+		}
 		close;
 	case 2:
+		// NEED: select 동안 상태가 바뀌었을 수 있어 입장 직전에 다시 확인한다.
+		if (getcharid(1) != .@party_id) {
+			mes needtr("[메리 제이]", "[Marry Jay]");
+			mes needtr("파티가 바뀌었어요. 다시 말을 걸어 주세요.", "Your party has changed. Please talk to me again.");
+			close;
+		}
+		.@has_right = callsub(S_RefreshRight);
+		.@iid = instance_id(IM_PARTY);
+		.@live = (.@iid > 0 && instance_live_info(ILI_NAME, .@iid) == .@md_name$);
+		.@reentry = callsub(S_IsReentry, .@iid, .@live, .@party_id);
+		if (!.@live) {
+			if (is_party_leader() == true) {
+				mes needtr("등록된 메모리얼 던전이 없습니다.", "There is no Memorial Dungeon registered.");
+				close;
+			}
+			mes needtr("금요일 메모리얼 던전이 없습니다.", "The Friday Memorial Dungeon does not exist.");
+			mes needtr("파티장이 아직 메모리얼 던전을 생성하지 않았습니다.", "Your party leader has not yet created the Memorial dungeon.");
+			close;
+		}
+		if (!.@has_right && !.@reentry) {
+			callsub S_NoRight;
+			close;
+		}
+		// NEED: G02 상급 난이도로 정해진 던전은 참여자 전원 Lv175 이상만 입장한다 (재입장 포함).
+		if (.fd_hard[.@iid] && BaseLevel < 175) {
+			mes needtr("[메리 제이]", "[Marry Jay]");
+			mes needtr("이 던전은 상급 난이도로 정해져서 175레벨 이상만 들어갈 수 있어요.", "This dungeon is set to the hard difficulty, so only level 175 or above can enter.");
+			close;
+		}
 		switch( instance_enter(.@md_name$) ) {
 		case IE_NOMEMBER:
 			if (is_party_leader() == true)
@@ -90,11 +152,16 @@ gef_tower,57,170,3	script	메리 제이::Marry Jay	4_F_JOB_BLACKSMITH,{
 			mes needtr("알 수 없는 오류가 발생했습니다.", "An unknown error occurred.");
 			close;
 		case IE_OK:
-			mes needtr("[메리 제이]", "[Marry Jay]");
-			mes needtr("다녀오세요!", "Off you go!");
-			mapannouncelang "gef_tower", strcharinfo(0) + "님이 속한 파티 [" + getpartyname( getcharid(1) ) + "]가 금요일 던전에 입장했습니다.", strcharinfo(0) + " of the party, " + getpartyname( getcharid(1) ) + ", is entering the Friday Dungeon.", bc_map, "0x00FF99";
+			if (.@reentry)
+				end;	// NEED: D11 같은 인스턴스 재입장 - 권리·기록을 다시 쓰지 않는다 (시간 연장 없음)
 			if (isbegin_quest(12379) < 1)
 				setquest 12379;
+			// NEED: D11 재입장 판정용 기록 (캐릭터 영구 변수). 키는 인스턴스 생성 시각+ID+파티라
+			//       서버 재시작 뒤 같은 인스턴스 ID가 다시 쓰여도 맞지 않는다.
+			NEED_FD_IID = .@iid;
+			NEED_FD_KEY$ = .fd_key$[.@iid];
+			NEED_FD_PARTY = .@party_id;
+			mapannouncelang "gef_tower", strcharinfo(0) + "님이 속한 파티 [" + getpartyname( getcharid(1) ) + "]가 금요일 던전에 입장했습니다.", strcharinfo(0) + " of the party, " + getpartyname( getcharid(1) ) + ", is entering the Friday Dungeon.", bc_map, "0x00FF99";
 			end;
 		}
 		end;
@@ -105,6 +172,30 @@ gef_tower,57,170,3	script	메리 제이::Marry Jay	4_F_JOB_BLACKSMITH,{
 		close;
 	}
 	end;
+
+S_RefreshRight:
+	// 만료된 기록이 있으면 지운다. 반환: 1 = 오늘 입장 권리 있음, 0 = 이미 사용함.
+	.@q = checkquest(12379,PLAYTIME);
+	if (.@q == 2) {
+		erasequest 12379;
+		.@q = -1;
+	}
+	return (.@q == -1);
+
+S_IsReentry:
+	// getarg: 0 = 파티 인스턴스 ID, 1 = 금요일 던전으로 살아 있음, 2 = 현재 파티 ID
+	if (!getarg(1) || getarg(0) < 1)
+		return 0;
+	if (.fd_key$[getarg(0)] == "" || NEED_FD_KEY$ == "")
+		return 0;
+	return (NEED_FD_IID == getarg(0) && NEED_FD_KEY$ == .fd_key$[getarg(0)] && NEED_FD_PARTY == getarg(2));
+
+S_NoRight:
+	mes needtr("[메리 제이]", "[Marry Jay]");
+	mes needtr("오늘은 이미 금요일 던전에 입장하셨어요.", "You have already entered the Friday Dungeon today.");
+	mes needtr("입장 기록은 매일 04:00에 초기화돼요.", "Entry records reset every day at 04:00.");
+	mes needtr("처음 들어갔던 던전이 아직 열려 있다면 같은 파티로 그 던전에만 다시 들어갈 수 있어요.", "If the dungeon you first entered is still open, you can go back into that dungeon only, with the same party.");
+	return;
 }
 
 //Instance
@@ -113,66 +204,103 @@ gef_tower,57,170,3	script	메리 제이::Marry Jay	4_F_JOB_BLACKSMITH,{
 1@md_gef,110,129,6	script	메리 제이::Marry Jay#0_1	4_F_JOB_BLACKSMITH,{
 	if (is_party_leader() == false)
 		end;
+	if ('step != 0)
+		end;
 	mes needtr("[메리 제이]", "[Marry Jay]");
 	mes needtr("이곳 환경을 준비하기 전에, 알맞은 난이도를 고를 기회를 드릴게요.", "Before we start setting up the environment here, we'll give you the chance to choose an appropriate difficulty level.");
 	mes needtr("제가 정할 수도 있지만, 실력에 따라 느끼는 난이도가 다 다르니까요.", "I could make my own choice, but each person handles it differently based on their abilities.");
+	// NEED: D02 B 상급은 Lv175 (원본 Lv200). 몬스터 능력치·스킬·드롭은 원본 그대로.
+	mes needtr("^0000FF상급은 175레벨 이상이며, 던전 안의 파티원과 이후 입장하는 파티원도 모두 175레벨 이상이어야 해요.^000000", "^0000FFHard requires level 175 or above, and every party member in the dungeon or entering later must also be level 175 or above.^000000");
 	next;
-	switch( select( needtr("취소", "Cancel"), "LV130 ~ 199", "LV200 + " ) ) {
+	switch( select( needtr("취소", "Cancel"), "LV130 ~ 174", "LV175 + " ) ) {
 	case 1:
 		close;
 	case 2:
-		//MinLevel, Lich Lord, Nightmare, Jakk, Ghoul, Drainliar
-		'hard = 0;
-		setarray 'mob[0],130,3658,3660,3662,3664,3666;
+		.@hard = 0;
+		.@min_lv = 130;
 		break;
 	case 3:
-		if (BaseLevel < 200) {
-			mes needtr("[메리 제이]", "[Marry Jay]");
-			mes needtr("레벨이 200 미만이라 이 난이도는 선택할 수 없어요.", "You can't choose this difficulty, because your base level is below 200.");
-			close;
-		}
-		'hard = 1;
-		setarray 'mob[0],200,3659,3661,3663,3665,3667;
+		.@hard = 1;
+		.@min_lv = 175;
 		break;
 	}
-	if (BaseLevel < 'mob[0]) {
+	// NEED: select 동안 파티장이 바뀌었거나 이미 난이도가 정해졌을 수 있어 다시 확인한다 (동시 선택 방지).
+	if (is_party_leader() == false)
+		end;
+	if ('step != 0) {
 		mes needtr("[메리 제이]", "[Marry Jay]");
-		mes needtr("레벨이 낮아서 이 난이도는 선택할 수 없어요. " + 'mob[0] + "레벨 이상이어야 해요.", "Your base level is too low to select this, you need to be level " + 'mob[0] + " or above.");
+		mes needtr("이미 난이도가 정해졌어요.", "The difficulty has already been chosen.");
 		close;
 	}
+	if (BaseLevel < .@min_lv) {
+		mes needtr("[메리 제이]", "[Marry Jay]");
+		mes needtr("레벨이 낮아서 이 난이도는 선택할 수 없어요. " + .@min_lv + "레벨 이상이어야 해요.", "Your base level is too low to select this, you need to be level " + .@min_lv + " or above.");
+		close;
+	}
+	if (.@hard) {
+		// NEED: G02 상급은 참여자 전원 Lv175. 지금 이 던전 맵에 있는 파티원을 모두 확인한다.
+		//       밖에 있는 파티원은 입장(재입장 포함) 때 메리 제이(gef_tower)가 확인한다.
+		.@pid = getcharid(1);
+		getpartymember .@pid, 1;
+		copyarray .@cid[0], $@partymembercid[0], $@partymembercount;
+		getpartymember .@pid, 2;
+		copyarray .@aid[0], $@partymemberaid[0], $@partymembercount;
+		.@n = $@partymembercount;
+		.@low$ = "";
+		for ( .@i = 0; .@i < .@n; ++.@i ) {
+			if (!isloggedin(.@aid[.@i], .@cid[.@i]))
+				continue;
+			if (strcharinfo(3, .@cid[.@i]) != 'map_md_gef$)
+				continue;
+			if (readparam(BaseLevel, .@cid[.@i]) < 175)
+				.@low$ = .@low$ + (.@low$ == "" ? "" : ", ") + strcharinfo(0, .@cid[.@i]);
+		}
+		if (.@low$ != "") {
+			mes needtr("[메리 제이]", "[Marry Jay]");
+			mes needtr("던전 안에 175레벨 미만 파티원이 있어 상급을 선택할 수 없어요.", "You can't choose hard because a party member below level 175 is in the dungeon.");
+			mes "^FF0000" + .@low$ + "^000000";
+			close;
+		}
+	}
+	'step = 1;
+	'hard = .@hard;
+	//MinLevel, Lich Lord, Nightmare, Jakk, Ghoul, Drainliar
+	if (.@hard)
+		setarray 'mob[0],175,3659,3661,3663,3665,3667;
+	else
+		setarray 'mob[0],130,3658,3660,3662,3664,3666;
+	set getvariableofnpc(.fd_hard[instance_id()], "Marry Jay"), .@hard;
 	close2;
 	npctalklang "이제 이곳은 사냥터가 될 거예요. 저는 밖으로 나가서 정문을 닫을게요.", "Now, this place is about to become a hunting ground. I'll get out and close the front door.";
 	sleep 4000;
 	npctalklang "행운을 빌어요~", "Good Luck~";
 	sleep 3000;
-	if ('step == 0) {
-		'step = 1;
-		donpcevent instance_npcname("md_gef_mobs_spawn") + "::OnStart";
-		disablenpc();
-		enablenpc instance_npcname("The Stranger#cadaver");
-		enablenpc instance_npcname("Bizzare Sculpture#boss");
-	}
+	donpcevent instance_npcname("md_gef_mobs_spawn") + "::OnStart";
+	disablenpc();
+	enablenpc instance_npcname("The Stranger#cadaver");
+	enablenpc instance_npcname("Bizzare Sculpture#boss");
 	end;
 }
 
 1@md_gef,1,1,6	script	md_gef_mobs_spawn	-1,{
 	end;
 OnStart:
+	// NEED: D10 N1 - 소환 이름을 "--ja--" 로 두어 KR 은 DB 이름, EN 은 db/need/mob_name_en.yml 이름으로 보이게 한다.
 	.@npc_name$ = instance_npcname("md_gef_mobs_spawn");
-	monster 'map_md_gef$,0,0,"Nightmare",'mob[2],20, .@npc_name$ + "::OnNightmareDead";
-	monster 'map_md_gef$,0,0,"Jakk",'mob[3],30, .@npc_name$ + "::OnJakkDead";
-	monster 'map_md_gef$,0,0,"Ghoul",'mob[4],30, .@npc_name$ + "::OnGhoulDead";
-	monster 'map_md_gef$,0,0,"Drainliar",'mob[5],20, .@npc_name$ + "::OnDrainliarDead";
+	monster 'map_md_gef$,0,0,"--ja--",'mob[2],20, .@npc_name$ + "::OnNightmareDead";
+	monster 'map_md_gef$,0,0,"--ja--",'mob[3],30, .@npc_name$ + "::OnJakkDead";
+	monster 'map_md_gef$,0,0,"--ja--",'mob[4],30, .@npc_name$ + "::OnGhoulDead";
+	monster 'map_md_gef$,0,0,"--ja--",'mob[5],20, .@npc_name$ + "::OnDrainliarDead";
 	end;
 
 OnNightmareDead:
-	callsub( S_Mob, 'mob[2], "Nightmare", "OnNightmareDead" );
+	callsub( S_Mob, 'mob[2], "--ja--", "OnNightmareDead" );
 OnJakkDead:
-	callsub( S_Mob, 'mob[3], "Jakk", "OnJakkDead" );
+	callsub( S_Mob, 'mob[3], "--ja--", "OnJakkDead" );
 OnGhoulDead:
-	callsub( S_Mob, 'mob[4], "Ghoul", "OnGhoulDead" );
+	callsub( S_Mob, 'mob[4], "--ja--", "OnGhoulDead" );
 OnDrainliarDead:
-	callsub( S_Mob, 'mob[5], "Drainliar", "OnDrainliarDead" );
+	callsub( S_Mob, 'mob[5], "--ja--", "OnDrainliarDead" );
 
 S_Mob:
 	'count++;
@@ -195,6 +323,15 @@ OnInstanceInit:
 	'freestones = 0;
 	'boss_actv = 0;
 	'map_md_gef$ = instance_mapname("1@md_gef");
+	end;
+
+OnInstanceDestroy:
+	// NEED: 입구 NPC(gef_tower 메리 제이)에 남긴 이 인스턴스의 재입장 키·난이도를 지운다.
+	.@iid = instance_id();
+	if (.@iid > 0) {
+		set getvariableofnpc(.fd_key$[.@iid], "Marry Jay"), "";
+		set getvariableofnpc(.fd_hard[.@iid], "Marry Jay"), 0;
+	}
 	end;
 }
 
@@ -250,53 +387,64 @@ OnInstanceInit:
 }
 
 1@md_gef,199,73,0	script(DISABLED)	기묘한 조각상::Bizzare Sculpture#boss	CLEAR_NPC,{
+	// NEED: D05 S1 - 누적 100킬 + 세공용 원석 10개 = 100% 확정 소환, 인스턴스당 1회.
+	//       원본의 10% 확률과 실패 시 5분 비활성은 없앴다.
+	//       'boss_actv: 0 = 소환 전, 1 = 망자의 군주 활동 중, 2 = 처치됨
 	if ('count < 100) {
 		mes needtr("먼지가 잔뜩 쌓인 이상한 조각상이다. 수상한 점은 보이지 않는다.", "It is a strange sculpture with a lot of dust piled up. I don't see anything suspicious.");
 		close;
 	}
-	if ('boss_actv >= 1) {
-		mes needtr("세공용 원석이 강한 힘에 녹아 홈에 들러붙어 있다.", "Craft Stones have been melted by a powerful force into the sockets.");
-		mes needtr("한동안은 홈을 사용할 수 없을 것 같다.", "Seems like the sockets can't be used for a while.");
+	if ('boss_actv != 0) {
+		callsub S_BossState;
 		close;
 	}
 	mes needtr("어느 순간 쌓여 있던 먼지가 흩어지더니, 조각상 아래 석판에 움푹 팬 홈 10개가 드러났다.", "At some point, the accumulated dust scatters, and 10 hollow holes are visible on the slab under the sculpture.");
 	next;
 	mes needtr("10개의 홈은 하나하나가 세공용 원석이 꼭 맞게 들어갈 크기로 보인다.", "Each of the 10 hollow sockets seem to perfectly fit a craft stone.");
+	mes needtr("^0000FF세공용 원석 10개를 모두 넣으면 무언가가 반드시 깨어난다. (던전마다 한 번)^000000", "^0000FFInserting all 10 Craft Stones will surely awaken something. (Once per dungeon)^000000");
 	next;
 	if (select( needtr("무시한다", "Ignore"), needtr("세공용 원석을 넣어 본다", "Try inserting craft stones") ) == 1)
 		end;
-	if (countitem(25235) < 10) {
-		mes needtr("세공용 원석이 강한 힘에 녹아 홈에 들러붙어 있다.", "Craft Stones have been melted by a powerful force into the sockets.");
-		mes needtr("한동안은 홈을 사용할 수 없을 것 같다.", "Seems like the sockets can't be used for a while.");
+	// NEED: B1/B2 select 동안 다른 파티원이 먼저 소환했을 수 있어 차감 직전에 다시 확인한다.
+	//       아래 확인 - 차감 - 소환 - 상태 기록은 대기(next/select/sleep) 없이 한 번에 실행되므로
+	//       같은 인스턴스에서 두 번 차감되거나 두 번 소환되지 않는다.
+	if ('boss_actv != 0) {
+		callsub S_BossState;
 		close;
 	}
-	mes needtr("홈에 세공용 원석을 넣자 밝은 빛을 내며 녹아내린다.", "When you insert a craft stone into a hole, it emits a bright light and melts.");
-	next;
+	if (countitem(25235) < 10) {
+		mes needtr("세공용 원석이 모자라다. 10개가 필요하다.", "There are not enough Craft Stones. 10 are needed.");
+		close;
+	}
 	delitem 25235,10;
+	$@mobid[0] = 0;
+	monster 'map_md_gef$,210,110,"--ja--",'mob[1],1, instance_npcname("Bizzare Sculpture#boss") + "::OnBossDead";
+	if ($@mobid[0] < 1) {
+		// 소환 실패: 원석을 돌려주고 상태를 바꾸지 않는다.
+		getitem 25235,10;
+		logmes "NEED FridayDungeon: boss spawn failed, 10 craft stones returned (mob " + 'mob[1] + ")";
+		mes needtr("조각상이 반응하지 않았다. 세공용 원석은 돌려받았다.", "The sculpture did not react. The Craft Stones were returned.");
+		close;
+	}
+	'boss_actv = 1;
 	specialeffect EF_ANGELUS;
-
-	if (rand(1,10) == 10) {
-		mes needtr("주변 공기가 무언가 달라진 것 같다.", "Something seems to have changed in the air around me.");
-		mapannouncelang 'map_md_gef$, "망자의 군주 : 누가 나를 깨웠느냐? 직접 만나 그 이유를 물어보겠다.", "Lord of the Dead: Who Awakened Me? I will meet you in person and ask you why.", bc_map, "0xFFFF00";
-		if ('boss_actv == 0) {
-			'boss_actv = 1;
-			monster 'map_md_gef$,210,110,"Lich King",'mob[1],1;
-		}
-	}
-	else {
-		mes needtr("하지만 그 밖에는 아무 일도 일어나지 않았다.", "But nothing else happened.");
-		close2;
-		if ('boss_actv == 0) {
-			disablenpc();	// Disable NPC for 5 minutes when MVP didn't spawn.
-			initnpctimer;
-		}
-		end;
-	}
+	mes needtr("홈에 세공용 원석을 넣자 밝은 빛을 내며 녹아내린다.", "When you insert a craft stone into a hole, it emits a bright light and melts.");
+	mes needtr("주변 공기가 무언가 달라진 것 같다.", "Something seems to have changed in the air around me.");
+	mapannouncelang 'map_md_gef$, "망자의 군주 : 누가 나를 깨웠느냐? 직접 만나 그 이유를 물어보겠다.", "Lord of the Dead: Who Awakened Me? I will meet you in person and ask you why.", bc_map, "0xFFFF00";
 	close;
 
-OnTimer300000:
-	stopnpctimer;
-	enablenpc();
+S_BossState:
+	if ('boss_actv == 1) {
+		mes needtr("세공용 원석이 강한 힘에 녹아 홈에 들러붙어 있다.", "Craft Stones have been melted by a powerful force into the sockets.");
+		mes needtr("망자의 군주가 이미 깨어나 던전 어딘가를 배회하고 있다.", "The Lord of the Dead has already awakened and is wandering somewhere in the dungeon.");
+	} else {
+		mes needtr("세공용 원석이 녹아 홈에 들러붙어 있다.", "Craft Stones have melted into the sockets.");
+		mes needtr("이 던전의 망자의 군주는 이미 쓰러졌다. 조각상은 더 이상 반응하지 않는다.", "The Lord of the Dead of this dungeon has already fallen. The sculpture no longer reacts.");
+	}
+	return;
+
+OnBossDead:
+	'boss_actv = 2;
 	end;
 }
 
@@ -353,6 +501,9 @@ gef_tower,57,167,3	script	아마추어 수집가::Amateur Collector#pa0829	1_F_01,{
 	disable_items;
 	function F_equip_menu;
 	function F_enchant;
+	function F_equip_state;
+	function F_state_msg;
+	function F_final_check;
 
 	if (checkweight(1201,1) == 0) {
 		mes needtr("소지품 종류가 너무 많습니다. 인벤토리를 정리해 주세요.", "You have too many kinds of objects. Clear your inventory.");
@@ -384,7 +535,9 @@ gef_tower,57,167,3	script	아마추어 수집가::Amateur Collector#pa0829	1_F_01,{
 		mes needtr("인챈트는 실패하지 않아요.", "There is no failure in the enchantment process.");
 		next;
 		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
-		mes needtr("다만 ^0000FF장신구에 랜덤 옵션이 있다면 인챈트 후 랜덤 옵션은 사라져요.^000000", "However ^0000FFif the accessory has a random option, the random option will be removed after enchantment.^000000");
+		// NEED: Q07 B 랜덤 옵션 장신구는 거절한다 (원본 안내는 옵션이 사라진다고 했다).
+		mes needtr("다만 ^0000FF랜덤 옵션이 붙은 장신구, 귀속된 장신구, 기간제(대여) 장신구는 작업할 수 없어요.^000000", "However ^0000FFI cannot work on accessories with random options, bound accessories, or rental (time-limited) accessories.^000000");
+		mes needtr("인챈트한 장신구는 인벤토리로 돌아가니 다시 착용해 주세요.", "An enchanted accessory goes back to your inventory, so please equip it again.");
 		next;
 		select( needtr("또 다른 건요?", "Anything else?") );
 		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
@@ -397,7 +550,8 @@ gef_tower,57,167,3	script	아마추어 수집가::Amateur Collector#pa0829	1_F_01,{
 		mes needtr("그 밖의 장신구: 20%", "Other Accessory: 20%");
 		next;
 		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
-		mes needtr("^0000FF장신구에 랜덤 옵션이 있다면 초기화 후 랜덤 옵션은 사라져요.^000000", "^0000FFIf the accessory has a random option, the random option will be removed after initialization.^000000");
+		mes needtr("왕의 수호 반지는 3번·4번 인챈트가 모두 지워지고, 그 밖의 장신구는 4번 인챈트만 지워져요. 카드는 그대로예요.", "For the Royal Ring both the 3rd and 4th enchants are removed; for other accessories only the 4th. Cards stay.");
+		mes needtr("^0000FF랜덤 옵션이 붙은 장신구는 초기화도 할 수 없어요.^000000", "^0000FFAccessories with random options cannot be reset either.^000000");
 		close;
 	case 2:
 		.@type = 1;
@@ -410,10 +564,22 @@ gef_tower,57,167,3	script	아마추어 수집가::Amateur Collector#pa0829	1_F_01,{
 	}
 
 	.@slot = F_equip_menu();
+	if (.@slot < 0) {
+		// NEED: B7 양쪽 장신구가 모두 비어 있으면 빈 메뉴 대신 안내한다.
+		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+		mes needtr("장신구를 착용해 주세요.", "Please equip your accessory.");
+		close;
+	}
 	.@equip_id = getequipid(.@slot);
 	setarray .@equip_card[0], getequipcardid(.@slot,0), getequipcardid(.@slot,1), getequipcardid(.@slot,2), getequipcardid(.@slot,3);
-    copyarray .@card[0], .@equip_card[0], 4;
-	
+	copyarray .@card[0], .@equip_card[0], 4;
+	// NEED: B4/B5 대화를 시작한 실제 아이템을 고유 ID로 기억해 두고, 확인 직후와 차감 직전에 같은 아이템인지 다시 본다.
+	.@uid$ = getequipuniqueid(.@slot);
+	if (.@equip_id < 1) {
+		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+		mes needtr("장신구를 착용해 주세요.", "Please equip your accessory.");
+		close;
+	}
 	switch( .@equip_id ) {
 	case 0:
 		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
@@ -548,6 +714,14 @@ gef_tower,57,167,3	script	아마추어 수집가::Amateur Collector#pa0829	1_F_01,{
 		close;
 	}
 
+	// NEED: Q07 B / B5 - 귀속·대여(기간제)·랜덤 옵션 장신구는 처음부터 거절한다 (재료·제니 차감 전).
+	//       아이템 DB 자체의 거래 불가(NoTrade)는 같은 ID 로 다시 지급되어 속성이 유지되므로 허용한다 (운영자 결정).
+	.@err = F_equip_state(.@slot, .@equip_id, .@uid$, .@card[0], .@card[1], .@card[2], .@card[3]);
+	if (.@err) {
+		F_state_msg(.@err);
+		close;
+	}
+
 	if (.@type == 1) {	// enchant
 		switch( .@equip_id ) {
 		case 28483:	//Royal Ring Enchantment
@@ -561,7 +735,21 @@ gef_tower,57,167,3	script	아마추어 수집가::Amateur Collector#pa0829	1_F_01,{
 			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
 			mes needtr("인챈트 종류를 골라 주세요~", "Please select an enchantment type~");
 			next;
-			switch( select( needtr("물리", "Physical"), needtr("마법", "Magical"), needtr("원거리", "Ranged") ) ) {
+			.@kind = select( needtr("물리", "Physical"), needtr("마법", "Magical"), needtr("원거리", "Ranged") );
+			// NEED: B11 첫 인챈트(4번 슬롯)도 포함해 모든 진행에 최종 확인을 받는다. 결과는 확인 뒤에 정한다.
+			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+			mes needtr(mesitemlink(.@equip_id, false) + "을(를) 강화하시겠어요?", "Are you sure to enhance the " + mesitemlink(.@equip_id, false) + "?");
+			mes needtr("이번 인챈트 슬롯: " + (.@pos == 3 ? "4번 (1회차)" : "3번 (2회차, 마지막)"), "Enchant slot this time: " + (.@pos == 3 ? "4th (1st of 2)" : "3rd (2nd of 2, last)"));
+			mes needtr("필요: " + mesitemlink(25235, false) + " 10개, 100,000 제니", "Cost: 10 x " + mesitemlink(25235, false) + ", 100,000 Zeny");
+			mes needtr("^0000FF실패할 확률은 없어요^000000.", "^0000FFThere is a no chance of failure^000000.");
+			mes needtr("^FF0000나중에 초기화하면 성공 확률은 80%이고, 실패하면 장신구가 파괴돼요.^000000", "^FF0000If you reset it later, the success rate is 80% and the accessory is destroyed on failure.^000000");
+			next;
+			if (select( needtr("네, 진행해 주세요", "Yes, please proceed"), needtr("취소", "Cancel") ) == 2)
+				end;
+			if (!F_final_check(.@slot, .@equip_id, .@uid$, .@card[0], .@card[1], .@card[2], .@card[3]))
+				close;
+			// 여기부터 대기 없이 한 번에 실행: 결과 결정 - 차감 - 교체
+			switch( .@kind ) {
 			case 1:
 				if (.@pos == 2)
 					.@equip_card[2] = F_enchant(2);
@@ -581,36 +769,17 @@ gef_tower,57,167,3	script	아마추어 수집가::Amateur Collector#pa0829	1_F_01,{
 					.@equip_card[3] = F_enchant(7);
 				break;
 			}
-			if (.@pos == 2) {
-				mes needtr("[아마추어 수집가]", "[Amateur Collector]");
-				mes needtr(mesitemlink(.@equip_id, false) + "을(를) 강화하시겠어요?", "Are you sure to enhance the " + mesitemlink(.@equip_id, false) + "?");
-				mes needtr("^0000FF실패할 확률은 없어요^000000.", "^0000FFThere is a no chance of failure^000000.");
-				next;
-				if (select( needtr("네, 진행해 주세요", "Yes, please proceed"), needtr("취소", "Cancel") ) == 2)
-					end;
-			}
-			if (countitem(25235) < 10) {
-				mes needtr("[아마추어 수집가]", "[Amateur Collector]");
-				mes needtr(mesitemlink(25235, false) + " 10개를 가져와 주세요.", "Please bring me 10 x " + mesitemlink(25235, false) + ".");
-				close;
-			}
-			if (Zeny < 100000) {
-				mes needtr("[아마추어 수집가]", "[Amateur Collector]");
-				mes needtr("100,000 제니가 필요해요!", "I need 100,000 zeny!");
-				close;
-			}
+			.@refine = getequiprefinerycnt(.@slot);
 			delitem 25235,10; //Catalyst
 			Zeny -= 100000;
-
-			// anti-hack
-			if (callfunc("F_IsEquipIDHack", .@slot, .@equip_id) || callfunc("F_IsEquipCardHack", .@slot, .@card[0], .@card[1], .@card[2], .@card[3]))
-				end;
-
 			delequip .@slot;
+			getitem2 .@equip_id,1,1,.@refine,0,.@equip_card[0],.@equip_card[1],.@equip_card[2],.@equip_card[3];
+			logmes "NEED FridayDungeon enchant: item " + .@equip_id + " uid " + .@uid$ + " slot " + (.@pos + 1) + " -> " + .@equip_card[.@pos] + " cards " + .@equip_card[0] + "," + .@equip_card[1] + "," + .@equip_card[2] + "," + .@equip_card[3];
 			specialeffect2 EF_REPAIRWEAPON;
 			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
 			mes needtr(mesitemlink(.@equip_id, false) + " 인챈트에 성공했어요!!", "The " + mesitemlink(.@equip_id, false) + " has been enchanted!!");
-			getitem2 .@equip_id,1,1,0,0,.@equip_card[0],.@equip_card[1],.@equip_card[2],.@equip_card[3];
+			mes needtr("부여된 효과: " + mesitemlink(.@equip_card[.@pos], false), "Enchanted: " + mesitemlink(.@equip_card[.@pos], false));
+			mes needtr("인챈트한 장신구는 인벤토리로 돌아갔어요. 다시 착용해 주세요.", "The enchanted accessory is back in your inventory. Please equip it again.");
 			close;
 
 		default:	// Normal Accessory Enchantment
@@ -622,33 +791,26 @@ gef_tower,57,167,3	script	아마추어 수집가::Amateur Collector#pa0829	1_F_01,{
 			}
 			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
 			mes needtr(mesitemlink(.@equip_id, false) + "을(를) 강화하시겠어요?", "Are you sure you want to enhance the " + mesitemlink(.@equip_id, false) + "?");
+			mes needtr("필요: " + mesitemlink(25235, false) + " 10개, 100,000 제니", "Cost: 10 x " + mesitemlink(25235, false) + ", 100,000 Zeny");
 			mes needtr("^0000FF실패할 확률은 없어요^000000.", "^0000FFThere is a no chance of failure^000000.");
+			mes needtr("^FF0000나중에 초기화하면 성공 확률은 20%이고, 실패하면 장신구가 파괴돼요.^000000", "^FF0000If you reset it later, the success rate is 20% and the accessory is destroyed on failure.^000000");
 			next;
 			if (select( needtr("네, 진행해 주세요", "Yes, please proceed"), needtr("취소", "Cancel")) == 2)
 				end;
-			if (countitem(25235) < 10) {
-				mes needtr("[아마추어 수집가]", "[Amateur Collector]");
-				mes needtr(mesitemlink(25235, false) + " 10개를 가져와 주세요.", "Please bring me 10 x " + mesitemlink(25235, false) + ".");
+			if (!F_final_check(.@slot, .@equip_id, .@uid$, .@card[0], .@card[1], .@card[2], .@card[3]))
 				close;
-			}
-			if (Zeny < 100000) {
-				mes needtr("[아마추어 수집가]", "[Amateur Collector]");
-				mes needtr("100,000 제니가 필요해요!", "I need 100,000 zeny!");
-				close;
-			}
+			// 여기부터 대기 없이 한 번에 실행: 결과 결정 - 차감 - 교체
+			.@enchant = F_enchant(1);
+			.@refine = getequiprefinerycnt(.@slot);
 			delitem 25235,10; //Catalyst
 			Zeny -= 100000;
-
-			// anti-hack
-			if (callfunc("F_IsEquipIDHack", .@slot, .@equip_id) || callfunc("F_IsEquipCardHack", .@slot, .@card[0], .@card[1], .@card[2], .@card[3]))
-				end;
-
 			delequip .@slot;
-			.@enchant = F_enchant(1);
+			getitem2 .@equip_id,1,1,.@refine,0,.@equip_card[0],.@equip_card[1],.@equip_card[2],.@enchant;
+			logmes "NEED FridayDungeon enchant: item " + .@equip_id + " uid " + .@uid$ + " slot 4 -> " + .@enchant + " cards " + .@equip_card[0] + "," + .@equip_card[1] + "," + .@equip_card[2] + "," + .@enchant;
 			specialeffect2 EF_REPAIRWEAPON;
 			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
 			mes needtr(mesitemlink(.@equip_id, false) + "에 " + mesitemlink(.@enchant, false) + " 인챈트를 부여했어요.", "The " + mesitemlink(.@equip_id, false) + " has been enchanted with " + mesitemlink(.@enchant, false) + ".");
-			getitem2 .@equip_id,1,1,0,0,.@equip_card[0],.@equip_card[1],.@equip_card[2],.@enchant;
+			mes needtr("인챈트한 장신구는 인벤토리로 돌아갔어요. 다시 착용해 주세요.", "The enchanted accessory is back in your inventory. Please equip it again.");
 			close;
 		}
 		end;
@@ -668,50 +830,58 @@ gef_tower,57,167,3	script	아마추어 수집가::Amateur Collector#pa0829	1_F_01,{
 			close;
 		}
 		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
-		mes needtr(mesitemlink(.@equip_id, false) + "의 모든 인챈트 효과를 제거할까요?", "All enchanted effects will be removed from the " + mesitemlink(.@equip_id, false) + "?");
+		if (.@equip_id == 28483)
+			mes needtr(mesitemlink(.@equip_id, false) + "의 인챈트 효과(3번·4번)를 모두 제거할까요?", "Remove all enchanted effects (3rd and 4th slots) from the " + mesitemlink(.@equip_id, false) + "?");
+		else
+			mes needtr(mesitemlink(.@equip_id, false) + "의 인챈트 효과(4번)를 제거할까요? 카드와 다른 슬롯은 그대로 남아요.", "Remove the enchanted effect (4th slot) from the " + mesitemlink(.@equip_id, false) + "? Cards and other slots stay.");
+		mes needtr("필요: " + mesitemlink(25235, false) + " 10개, 100,000 제니", "Cost: 10 x " + mesitemlink(25235, false) + ", 100,000 Zeny");
 		mes needtr("^FF0000성공 확률은 " + .@success + "%예요. 초기화에 실패하면 장신구가 파괴돼요!^000000", "^FF0000There is a " + .@success + "% chance of success. The accessory will be destroyed if the reset fails!^000000");
 		next;
 		if (select( needtr("나중에 다시 올게요", "I'll be back later"), needtr("진행해 주세요", "Please proceed")) == 1)
 			end;
-		if (countitem(25235) < 10) {
-			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
-			mes needtr(mesitemlink(25235, false) + " 10개를 가져와 주세요.", "Please bring me 10 x " + mesitemlink(25235, false) + "");
+		if (!F_final_check(.@slot, .@equip_id, .@uid$, .@card[0], .@card[1], .@card[2], .@card[3]))
 			close;
-		}
-		if (Zeny < 100000) {
-			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
-			mes needtr("100,000 제니가 필요해요!", "I need 100,000 zeny!");
-			close;
-		}
+		// 여기부터 대기 없이 한 번에 실행: 차감 - 판정 - 교체/파괴
+		.@refine = getequiprefinerycnt(.@slot);
 		delitem 25235,10; //Catalyst
 		Zeny -= 100000;
-
-		// anti-hack
-		if (callfunc("F_IsEquipIDHack", .@slot, .@equip_id) || callfunc("F_IsEquipCardHack", .@slot, .@card[0], .@card[1], .@card[2], .@card[3]))
-			end;
-
 		delequip .@slot;
-		if (rand(100) > .@success) {
+		// NEED: D09 A / B3 - rand(100) 은 0~99. 원본 "rand(100) > 성공률" 은 실제 81%/21% 였다.
+		//       ">=" 로 고쳐 성공 = 0 ~ (성공률-1) 정확히 80% / 20%.
+		.@roll = rand(100);
+		if (.@roll >= .@success) {
+			logmes "NEED FridayDungeon reset FAIL (destroyed): item " + .@equip_id + " uid " + .@uid$ + " roll " + .@roll + " / " + .@success + " cards " + .@card[0] + "," + .@card[1] + "," + .@card[2] + "," + .@card[3];
 			specialeffect2 EF_SUI_EXPLOSION;
 			mes needtr("[아마추어 수집가]", "[Amateur Collector]");
 			mes needtr("이런...", "Darn it...");
 			mes needtr("실패해서 장신구가 파괴되고 말았어요. 정말 죄송해요.", "I have failed and the accessory has been destroyed. I'm so sorry.");
 			close;
 		}
+		if (.@equip_id == 28483) {
+			.@equip_card[2] = 0;
+			.@equip_card[3] = 0;
+		} else {
+			.@equip_card[3] = 0;	// NEED: B6 일반 장신구는 4번만 비운다 (원본은 3번도 비웠다).
+		}
+		getitem2 .@equip_id,1,1,.@refine,0,.@equip_card[0],.@equip_card[1],.@equip_card[2],.@equip_card[3];
+		logmes "NEED FridayDungeon reset OK: item " + .@equip_id + " uid " + .@uid$ + " roll " + .@roll + " / " + .@success + " cards " + .@equip_card[0] + "," + .@equip_card[1] + "," + .@equip_card[2] + "," + .@equip_card[3];
 		specialeffect2 EF_REPAIRWEAPON;
 		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
 		mes needtr("성공했어요.", "I have succeeded.");
 		mes needtr(mesitemlink(.@equip_id, false) + "이(가) 초기화되었어요.", "The " + mesitemlink(.@equip_id, false) + " has been initialized.");
-		getitem2 .@equip_id,1,1,0,0,.@equip_card[0],.@equip_card[1],0,0;
+		mes needtr("장신구는 인벤토리로 돌아갔어요. 다시 착용해 주세요.", "The accessory is back in your inventory. Please equip it again.");
 		close;
 	}
 	end;
 
 function	F_equip_menu {
-	.@l$ = getitemname(getequipid(EQI_ACC_L));
-	.@r$ = getitemname(getequipid(EQI_ACC_R));
-	.@acc_l$ = .@l$ == "null" ? "" : needtr("왼쪽 장신구 - ", "Left Acc - ") + .@l$;
-	.@acc_r$ = .@r$ == "null" ? "" : needtr("오른쪽 장신구 - ", "Right Acc - ") + .@r$;
+	// NEED: B7 비어 있는 쪽은 메뉴에서 뺀다. 둘 다 비어 있으면 -1. 이름은 getitemname (KR/EN 세션에 따라 표시).
+	.@l = getequipid(EQI_ACC_L);
+	.@r = getequipid(EQI_ACC_R);
+	if (.@l < 1 && .@r < 1)
+		return -1;
+	.@acc_l$ = .@l < 1 ? "" : needtr("왼쪽 장신구 - ", "Left Acc - ") + getitemname(.@l);
+	.@acc_r$ = .@r < 1 ? "" : needtr("오른쪽 장신구 - ", "Right Acc - ") + getitemname(.@r);
 
 	switch( select( .@acc_l$, .@acc_r$ ) ) {
 	case 1:
@@ -722,6 +892,88 @@ function	F_equip_menu {
 		break;
 	}
 	return .@slot;
+}
+
+// NEED: 장착 장신구 상태 검사. 0 = 정상, 그 밖은 F_state_msg 코드.
+// getarg: 0 = 장착 위치(EQI_*), 1 = 아이템 ID, 2 = 고유 ID, 3~6 = 대화 시작 때의 카드 슬롯 0~3
+function	F_equip_state {
+	.@slot = getarg(0);
+	if (getequipid(.@slot) != getarg(1))
+		return 1;
+	if (getequipuniqueid(.@slot) != getarg(2))
+		return 1;
+	for ( .@i = 0; .@i < 4; ++.@i ) {
+		if (getequipcardid(.@slot, .@i) != getarg(3 + .@i))
+			return 1;
+	}
+	.@eqp = (.@slot == EQI_ACC_L) ? EQP_ACC_L : EQP_ACC_R;
+	getinventorylist;
+	.@idx = -1;
+	for ( .@i = 0; .@i < @inventorylist_count; ++.@i ) {
+		if ((@inventorylist_equip[.@i] & .@eqp) && @inventorylist_id[.@i] == getarg(1)) {
+			.@idx = .@i;
+			break;
+		}
+	}
+	if (.@idx < 0)
+		return 1;
+	if (@inventorylist_bound[.@idx] != 0)
+		return 2;
+	if (@inventorylist_expire[.@idx] != 0)
+		return 3;
+	if (@inventorylist_option_id1[.@idx] || @inventorylist_option_id2[.@idx] || @inventorylist_option_id3[.@idx] || @inventorylist_option_id4[.@idx] || @inventorylist_option_id5[.@idx])
+		return 4;
+	if (@inventorylist_attribute[.@idx] != 0 || @inventorylist_enchantgrade[.@idx] != 0 || @inventorylist_identify[.@idx] == 0)
+		return 5;
+	return 0;
+}
+
+function	F_state_msg {
+	mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+	switch( getarg(0) ) {
+	case 1:
+		mes needtr("장신구가 바뀌었거나 상태가 달라졌어요. 처음부터 다시 진행해 주세요.", "The accessory has been changed or its state is different. Please start over.");
+		break;
+	case 2:
+		mes needtr("귀속된 장신구는 작업할 수 없어요.", "I cannot work on a bound accessory.");
+		break;
+	case 3:
+		mes needtr("기간제(대여) 장신구는 작업할 수 없어요.", "I cannot work on a rental (time-limited) accessory.");
+		break;
+	case 4:
+		mes needtr("랜덤 옵션이 붙은 장신구는 작업할 수 없어요. 옵션을 지키기 위해서예요.", "I cannot work on an accessory with random options. This is to protect the options.");
+		break;
+	default:
+		mes needtr("이 장신구는 지금 상태로는 작업할 수 없어요.", "I cannot work on this accessory in its current state.");
+		break;
+	}
+	mes needtr("재료와 제니는 사용하지 않았어요.", "No materials or zeny were used.");
+	return;
+}
+
+// NEED: B4 최종 확인 뒤, 차감 직전 검사. 1 = 진행, 0 = 중단(아무것도 바꾸지 않음).
+function	F_final_check {
+	.@err = F_equip_state(getarg(0), getarg(1), getarg(2), getarg(3), getarg(4), getarg(5), getarg(6));
+	if (.@err) {
+		F_state_msg(.@err);
+		return 0;
+	}
+	if (countitem(25235) < 10) {
+		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+		mes needtr(mesitemlink(25235, false) + " 10개를 가져와 주세요.", "Please bring me 10 x " + mesitemlink(25235, false) + ".");
+		return 0;
+	}
+	if (Zeny < 100000) {
+		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+		mes needtr("100,000 제니가 필요해요!", "I need 100,000 zeny!");
+		return 0;
+	}
+	if (checkweight(getarg(1), 1) == 0) {
+		mes needtr("[아마추어 수집가]", "[Amateur Collector]");
+		mes needtr("인벤토리에 빈 자리가 없거나 너무 무거워요. 정리한 뒤 다시 와 주세요.", "Your inventory is full or too heavy. Please clear it and come back.");
+		return 0;
+	}
+	return 1;
 }
 
 function	F_enchant {
