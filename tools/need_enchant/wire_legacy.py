@@ -44,6 +44,7 @@ HOOKS = [
     ('TENE', 'npc/re/merchants/enchan_ko.txt', '장인 테네#ko', []),
     ('HIDDEN_ARMOR', 'npc/merchants/enchan_arm.txt', '수습 세공사', []),
     ('BIO4_SORCERER', 'npc/re/merchants/bio4_reward.txt', '소서러#Bio4Reward', []),
+    ('FRIDAY_DUNGEON', 'npc/NEED/instances/FridayDungeon.txt', '아마추어 수집가', []),   # NEED Friday Dungeon 5.1 (F02/F06)
 ]
 
 

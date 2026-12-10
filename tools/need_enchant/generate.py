@@ -44,6 +44,8 @@ EN_BASE = os.path.join(EN_REPO, 'en_build', 'enchant_v2', 'base', 'enchantlist_p
 EN_BASE_STAMP = os.path.join(EN_REPO, 'en_build', 'equipment_attribute', 'phase418_equipment_attribute_english.stamp.json')
 RESULTS = ('FAIL_KEEP', 'CLEAR_SLOTS', 'CLEAR_ENCHANTS', 'REFINE_DOWN', 'DESTROY', 'REWARD', 'DESTROY_WITH_REWARD')
 RESET_RESULTS = ('SUCCESS', 'FAIL_KEEP', 'DESTROY', 'REWARD', 'DESTROY_WITH_REWARD')
+# Refuse: master state -> enchant_rules.yml key (server only, src/map/need_enchant.hpp); every request type
+REFUSE_STATES = OrderedDict([('BOUND', 'Bound'), ('RENTAL', 'Rental'), ('UNIDENTIFIED', 'Unidentified'), ('GRADED', 'Graded')])
 UPGRADE_RESULTS = RESULTS + ('DOWNGRADE',)
 
 
@@ -228,11 +230,15 @@ def load_master(path, items):
                 if not 0 < reset['chance'] <= CHANCE_BASE:
                     raise GenError('%s: reset Chance must be 1..%d' % (where, CHANCE_BASE))
             caution = v.get('Caution', 'AUTO')
+            refuse = [str(x).upper() for x in v.get('Refuse') or []]
+            bad = [x for x in refuse if x not in REFUSE_STATES]
+            if bad or len(set(refuse)) != len(refuse):
+                raise GenError('%s: Refuse must list distinct states of %s, got %s' % (where, list(REFUSE_STATES), refuse))
             variants.append({
                 'family': fkey, 'family_display': fam_display, 'key': key, 'display': v.get('Display') or {},
                 'targets': targets, 'min_refine': int(v.get('MinimumRefine', 0)), 'max_refine': int(v.get('MaximumRefine', 0)),
                 'allow_random': bool(v.get('AllowRandomOptions', True)), 'order': order, 'slots': slots,
-                'reset': reset, 'caution': caution, 'source': v.get('Source'),
+                'reset': reset, 'caution': caution, 'source': v.get('Source'), 'refuse': refuse,
                 # OrdinalOffset: the variant's first slot is the (offset+1)-th enchant of the item (caution text only)
                 'ordinal_offset': int(v.get('OrdinalOffset', 0))})
     return families, variants
@@ -495,6 +501,9 @@ def server_rules(variants):
         body = []
         if v['max_refine']:
             body.append('    MaximumRefine: %d' % v['max_refine'])
+        if v['refuse']:
+            body.append('    Refuse:')
+            body += ['      %s: true' % REFUSE_STATES[x] for x in REFUSE_STATES if x in v['refuse']]
         slot_lines = []
         for sl in v['order']:
             s = v['slots'][sl]
