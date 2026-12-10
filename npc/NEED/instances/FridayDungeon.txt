@@ -1216,9 +1216,11 @@ function	script	F_NeedFridayApply	{
 		if (countitem(.@id) != .@cnt + 1) {
 			if (countitem(.@id) != .@cnt) {
 				logmes .@tag$ + " -> CONSISTENCY stage grant, count " + countitem(.@id) + " (was " + .@cnt + ")";
+				callfunc "F_NeedFridayState", "grant", .@uid$, .@id, .@cnt, .@ore, .@ore_before, .@zeny_before;
 				return -1;
 			}
 			logmes .@tag$ + " -> FAILED stage grant, nothing changed";
+			callfunc "F_NeedFridayState", "grant", .@uid$, .@id, .@cnt, .@ore, .@ore_before, .@zeny_before;
 			return 0;
 		}
 		getinventorylist;
@@ -1231,6 +1233,7 @@ function	script	F_NeedFridayApply	{
 		}
 		if (.@found != 1) {
 			logmes .@tag$ + " -> CONSISTENCY stage grant, new copy not identified (" + .@found + ")";
+			callfunc "F_NeedFridayState", "grant", .@uid$, .@id, .@cnt, .@ore, .@ore_before, .@zeny_before;
 			return -1;
 		}
 	}
@@ -1239,6 +1242,7 @@ function	script	F_NeedFridayApply	{
 	delitem .@ore, .@ore_n;
 	if (countitem(.@ore) != .@ore_before - .@ore_n) {
 		.@rb = callfunc("F_NeedFridayRollback", .@mode, .@nidx, .@id, .@cnt, .@slot, .@uid$, .@ore, .@ore_before - countitem(.@ore), 0, .@ore_before, .@zeny_before);
+		callfunc "F_NeedFridayState", "ore", .@uid$, .@id, .@cnt, .@ore, .@ore_before, .@zeny_before;
 		return callfunc("F_NeedFridayRbLog", .@rb, .@tag$, "ore", .@nidx);
 	}
 
@@ -1246,11 +1250,13 @@ function	script	F_NeedFridayApply	{
 	//    그래서 차감 바로 앞에서 잔액을 다시 확인해 거부될 수 없는 경우에만 차감한다.
 	if (Zeny < .@cost) {
 		.@rb = callfunc("F_NeedFridayRollback", .@mode, .@nidx, .@id, .@cnt, .@slot, .@uid$, .@ore, .@ore_n, 0, .@ore_before, .@zeny_before);
+		callfunc "F_NeedFridayState", "zeny", .@uid$, .@id, .@cnt, .@ore, .@ore_before, .@zeny_before;
 		return callfunc("F_NeedFridayRbLog", .@rb, .@tag$, "zeny", .@nidx);
 	}
 	Zeny -= .@cost;
 	if (Zeny != .@zeny_before - .@cost) {
 		.@rb = callfunc("F_NeedFridayRollback", .@mode, .@nidx, .@id, .@cnt, .@slot, .@uid$, .@ore, .@ore_n, .@zeny_before - Zeny, .@ore_before, .@zeny_before);
+		callfunc "F_NeedFridayState", "zeny", .@uid$, .@id, .@cnt, .@ore, .@ore_before, .@zeny_before;
 		return callfunc("F_NeedFridayRbLog", .@rb, .@tag$, "zeny", .@nidx);
 	}
 
@@ -1264,6 +1270,7 @@ function	script	F_NeedFridayApply	{
 	}
 	if (!.@del || .@left || countitem(.@id) != .@cnt + (.@mode == 1 ? 0 : -1)) {
 		.@rb = callfunc("F_NeedFridayRollback", .@mode, .@nidx, .@id, .@cnt, .@slot, .@uid$, .@ore, .@ore_n, .@cost, .@ore_before, .@zeny_before);
+		callfunc "F_NeedFridayState", "delete_original", .@uid$, .@id, .@cnt, .@ore, .@ore_before, .@zeny_before;
 		return callfunc("F_NeedFridayRbLog", .@rb, .@tag$, "delete_original", .@nidx);
 	}
 	logmes .@tag$ + " -> OK" + (.@mode == 1 ? " new index " + .@nidx : "");
@@ -1299,6 +1306,14 @@ function	script	F_NeedFridayRbLog	{
 	else
 		logmes getarg(1) + " -> CONSISTENCY stage " + getarg(2) + ", new copy index " + getarg(3) + " not taken back, no refund";
 	return -1;
+}
+
+// NEED 5.2단계: 실패·정합성 오류 뒤 상태를 따로 한 줄 기록한다(npclog mes 255자 제한 때문에 결과 줄에 붙이지 않음).
+// 운영자가 수동 조정 전에 기록만으로 장신구 개수·원석·제니(지금/처음)를 대조할 수 있게 한다. 같은 uid 의 결과 줄과 짝을 이룬다.
+// getarg: 0 = 단계, 1 = 고유 ID, 2 = 아이템 ID, 3 = 처음 장신구 개수, 4 = 원석 ID, 5 = 처음 원석 수, 6 = 처음 제니
+function	script	F_NeedFridayState	{
+	logmes "NEED FridayDungeon [npc] cid " + getcharid(0) + " uid " + getarg(1) + " state after " + getarg(0) + " (now/before): item " + getarg(2) + " count " + countitem(getarg(2)) + "/" + getarg(3) + ", ore " + countitem(getarg(4)) + "/" + getarg(5) + ", zeny " + Zeny + "/" + getarg(6);
+	return;
 }
 
 // NEED 5.1단계 F07: 차감분 환급. getarg: 0 = 원석 ID, 1 = 돌려줄 원석, 2 = 돌려줄 제니, 3 = 원래 원석 수, 4 = 원래 제니
