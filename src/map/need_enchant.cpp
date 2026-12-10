@@ -366,10 +366,34 @@ uint64 NeedEnchantRulesDatabase::parseBodyNode( const ryml::NodeRef& node ){
 
 	rules->id = id;
 	rules->maximum_refine = 0;
+	rules->refuse_bound = false;
+	rules->refuse_rental = false;
+	rules->refuse_unidentified = false;
+	rules->refuse_graded = false;
 	rules->reset.require_all_filled = false;
 
 	if( this->nodeExists( node, "MaximumRefine" ) && !this->asUInt16( node, "MaximumRefine", rules->maximum_refine ) ){
 		return 0;
+	}
+
+	if( this->nodeExists( node, "Refuse" ) ){
+		const ryml::NodeRef& refuseNode = node["Refuse"];
+
+		if( this->nodeExists( refuseNode, "Bound" ) && !this->asBool( refuseNode, "Bound", rules->refuse_bound ) ){
+			return 0;
+		}
+
+		if( this->nodeExists( refuseNode, "Rental" ) && !this->asBool( refuseNode, "Rental", rules->refuse_rental ) ){
+			return 0;
+		}
+
+		if( this->nodeExists( refuseNode, "Unidentified" ) && !this->asBool( refuseNode, "Unidentified", rules->refuse_unidentified ) ){
+			return 0;
+		}
+
+		if( this->nodeExists( refuseNode, "Graded" ) && !this->asBool( refuseNode, "Graded", rules->refuse_graded ) ){
+			return 0;
+		}
 	}
 
 	if( this->nodeExists( node, "Slots" ) ){
@@ -686,6 +710,12 @@ bool need_enchant_check( const struct item& it, const item_data& data, const s_i
 	}
 
 	if( rules->maximum_refine != 0 && it.refine > rules->maximum_refine ){
+		return false;
+	}
+
+	// Refused item states apply to every request type, the reset included
+	if( ( rules->refuse_bound && it.bound != BOUND_NONE ) || ( rules->refuse_rental && it.expire_time != 0 ) ||
+		( rules->refuse_unidentified && !it.identify ) || ( rules->refuse_graded && it.enchantgrade != 0 ) ){
 		return false;
 	}
 
@@ -1348,6 +1378,51 @@ bool need_enchant_selftest(){
 		it.card[2] = str1->nameid;
 		it.card[1] = str1->nameid;
 		pass &= need_enchant_rules_expect( "cond: reset with all slots filled allowed", need_enchant_check( it, *pendant, *group4, 0, NEED_ENCHANT_OP_RESET, nullptr, 0 ), true );
+		need_enchant_rules_db.clear();
+	}
+
+	// ---- 4a. Refuse: bound / rental / unidentified / graded items, every request type (Friday Dungeon policy)
+	{
+		need_enchant_rules_parse(
+			"Body:\n"
+			"  - Id: 4\n"
+			"    Refuse:\n"
+			"      Bound: true\n"
+			"      Rental: true\n"
+			"      Unidentified: true\n"
+			"      Graded: true\n" );
+
+		struct item it = {};
+
+		it.nameid = pendant->nameid;
+		it.identify = 1;
+		pass &= need_enchant_rules_expect( "refuse: plain item allowed", need_enchant_check( it, *pendant, *group4, 3, NEED_ENCHANT_OP_NORMAL, nullptr, 0 ), true );
+		it.bound = BOUND_CHAR;
+		pass &= need_enchant_rules_expect( "refuse: bound item refused", need_enchant_check( it, *pendant, *group4, 3, NEED_ENCHANT_OP_NORMAL, nullptr, 0 ), false );
+		it.bound = BOUND_NONE;
+		it.expire_time = 1;
+		pass &= need_enchant_rules_expect( "refuse: rental item refused", need_enchant_check( it, *pendant, *group4, 3, NEED_ENCHANT_OP_NORMAL, nullptr, 0 ), false );
+		it.expire_time = 0;
+		it.identify = 0;
+		pass &= need_enchant_rules_expect( "refuse: unidentified item refused", need_enchant_check( it, *pendant, *group4, 3, NEED_ENCHANT_OP_NORMAL, nullptr, 0 ), false );
+		it.identify = 1;
+		it.enchantgrade = 1;
+		pass &= need_enchant_rules_expect( "refuse: graded item refused", need_enchant_check( it, *pendant, *group4, 3, NEED_ENCHANT_OP_NORMAL, nullptr, 0 ), false );
+		it.enchantgrade = 0;
+		it.card[3] = item_db.search_aegisname( "Wolf_Orb_Str_1" )->nameid;
+		it.bound = BOUND_ACCOUNT;
+		pass &= need_enchant_rules_expect( "refuse: bound item reset refused", need_enchant_check( it, *pendant, *group4, 0, NEED_ENCHANT_OP_RESET, nullptr, 0 ), false );
+		it.bound = BOUND_NONE;
+		pass &= need_enchant_rules_expect( "refuse: plain item reset allowed", need_enchant_check( it, *pendant, *group4, 0, NEED_ENCHANT_OP_RESET, nullptr, 0 ), true );
+		need_enchant_rules_db.clear();
+
+		// without Refuse the same states pass (stock behaviour unchanged)
+		need_enchant_rules_parse( "Body:\n  - Id: 4\n    MaximumRefine: 20\n" );
+		it.bound = BOUND_CHAR;
+		it.expire_time = 1;
+		it.identify = 0;
+		it.enchantgrade = 1;
+		pass &= need_enchant_rules_expect( "refuse: absent -> states not checked", need_enchant_check( it, *pendant, *group4, 3, NEED_ENCHANT_OP_NORMAL, nullptr, 0 ), true );
 		need_enchant_rules_db.clear();
 	}
 

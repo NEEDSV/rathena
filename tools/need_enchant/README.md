@@ -45,6 +45,7 @@ Body:
         MinimumRefine: 0                     # client SetCondition + server
         MaximumRefine: 8                     # server rule only (0/absent = none)
         AllowRandomOptions: true
+        Refuse: [ BOUND, RENTAL, UNIDENTIFIED, GRADED ]   # server rule only: item states refused by every request (absent = none)
         Order: [ 3, 2, 1 ]                   # card[] indices
         Cost: { Zeny: 100000, Materials: [ { Item: Charleston_Parts, Amount: 1 } ] }   # default per slot
         Slots:

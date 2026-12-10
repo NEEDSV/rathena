@@ -14,6 +14,11 @@
 // db/need/enchant_rules.yml (Header Type NEED_ENCHANT_RULES_DB, Version 1):
 //  - Id                         item_enchant.yml group Id (= client EnchantList Table index)
 //    MaximumRefine              highest refine allowed (Default: 0 = no limit)
+//    Refuse:                    item states refused by every request of the group (Default: none)
+//      Bound                    bound items (any bound type)
+//      Rental                   time-limited items (expire_time != 0)
+//      Unidentified             unidentified items
+//      Graded                   items with an enchant grade (the stock check only refuses grades below the minimum)
 //    Slots:
 //      - Slot                   card[] index 0..3, must exist in the item enchant group
 //        MinimumRefine          refine needed for this slot (Default: 0)
@@ -126,6 +131,10 @@ struct s_need_enchant_slot {
 struct s_need_enchant {
 	uint64 id;
 	uint16 maximum_refine;
+	bool refuse_bound;
+	bool refuse_rental;
+	bool refuse_unidentified;
+	bool refuse_graded;
 	struct {
 		bool require_all_filled;
 		std::vector<uint16> scope;                                      ///< empty = every enchant slot
