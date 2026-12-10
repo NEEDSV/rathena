@@ -1030,16 +1030,18 @@ L_ViewBookPage:
 
 	next;
 
-	switch(select(needtr("다음 페이지:이전 페이지:페이지 입력:뒤로", "Next Page:Prev Page:Go to Page:Back"))) {
+	switch(select(needtr("의상 검색 / 미리보기:다음 페이지:이전 페이지:페이지 입력:뒤로", "Search / Preview:Next Page:Prev Page:Go to Page:Back"))) {
 	case 1:
+		goto L_ViewBookSearch;
+	case 2:
 		if (.@page < .@max_page)
 			set .@page, .@page + 1;
 		goto L_ViewBookPage;
-	case 2:
+	case 3:
 		if (.@page > 0)
 			set .@page, .@page - 1;
 		goto L_ViewBookPage;
-	case 3:
+	case 4:
 		mes needtr("[의상 도감]", "[Costume Album]");
 		mes needtr("이동할 페이지 번호를 입력해주세요.", "Please enter the page number to jump to.");
 		input .@input_page;
@@ -1054,7 +1056,112 @@ L_ViewBookPage:
 	default:
 		goto L_Main;
 	}
-	
+
+L_ViewBookSearch:
+	if (@NEED_CLOSET_PREVIEW_ACTIVE)
+		callsub L_ClosetPreviewRestore;
+
+	mes needtr("[의상 검색 / 미리보기]", "[Search / Preview]");
+	mes needtr("도감에 등록한 의상의 이름 일부를 입력해주세요.", "Enter part of the name of a costume registered in your album.");
+	next;
+	input .@album_query$;
+	if (.@album_query$ == "")
+		goto L_ViewBookPage;
+
+	set .@album_query$, strtolower(.@album_query$);
+	deletearray .@album_matches[0], getarraysize(.@album_matches);
+	set .@album_match_count, 0;
+	set .@album_more_matches, 0;
+
+	freeloop(1);
+	for (set .@album_cid, 1; .@album_cid <= .@last; set .@album_cid, .@album_cid + 1) {
+		if (!iscostumeregistered(.@album_cid) || iscostumeclosetonly(.@album_cid))
+			continue;
+		if (strpos(strtolower(getcostumename(.@album_cid)), .@album_query$) < 0)
+			continue;
+		if (.@album_match_count >= .SearchMaxResults) {
+			set .@album_more_matches, 1;
+			break;
+		}
+		set .@album_matches[.@album_match_count], .@album_cid;
+		set .@album_match_count, .@album_match_count + 1;
+	}
+	freeloop(0);
+
+	set .@album_result_start, 0;
+
+L_ViewBookSearchResults:
+	mes needtr("[의상 검색 결과]", "[Costume Search Results]");
+	if (.@album_match_count == 0)
+		mes needtr("일치하는 의상이 없습니다.", "No matching costumes.");
+	else
+		mes needtr("미리볼 의상을 선택해주세요.", "Select a costume to preview.");
+	if (.@album_more_matches)
+		mes needtr("결과가 많습니다. 검색어를 더 구체적으로 입력해 주세요.", "Too many matches. Enter a more specific search term.");
+
+	set .@album_result_page_size, 10;
+	set .@album_result_end, .@album_result_start + .@album_result_page_size;
+	if (.@album_result_end > .@album_match_count)
+		set .@album_result_end, .@album_match_count;
+	set .@album_menu$, "";
+	for (set .@album_i, .@album_result_start; .@album_i < .@album_result_end; set .@album_i, .@album_i + 1) {
+		set .@album_cid, .@album_matches[.@album_i];
+		set .@album_name$, replacestr(getcostumename(.@album_cid), ":", " ");
+		set .@album_part, callsub(L_ClosetPartCheck, getcostumeitemid(.@album_cid));
+
+		switch (.@album_part) {
+		case EQP_COSTUME_HEAD_TOP: set .@album_slot$, needtr("상단", "Upper"); break;
+		case EQP_COSTUME_HEAD_MID: set .@album_slot$, needtr("중단", "Middle"); break;
+		case EQP_COSTUME_HEAD_LOW: set .@album_slot$, needtr("하단", "Lower"); break;
+		case EQP_COSTUME_GARMENT: set .@album_slot$, needtr("걸칠것", "Garment"); break;
+		default: set .@album_slot$, needtr("부위 확인 불가", "Unknown slot"); break;
+		}
+		set .@album_menu$, .@album_menu$ + .@album_name$ + " [" + .@album_slot$ + "]:";
+	}
+
+	set .@album_choice_count, .@album_result_end - .@album_result_start;
+	set .@album_prev_choice, 0;
+	set .@album_next_choice, 0;
+	if (.@album_result_start > 0) {
+		set .@album_choice_count, .@album_choice_count + 1;
+		set .@album_prev_choice, .@album_choice_count;
+		set .@album_menu$, .@album_menu$ + needtr("이전 결과:", "Previous Results:");
+	}
+	if (.@album_result_end < .@album_match_count) {
+		set .@album_choice_count, .@album_choice_count + 1;
+		set .@album_next_choice, .@album_choice_count;
+		set .@album_menu$, .@album_menu$ + needtr("다음 결과:", "Next Results:");
+	}
+	set .@album_menu$, .@album_menu$ + needtr("다시 검색:도감 보기", "Search Again:View Album");
+
+	next;
+	set .@album_choice, select(.@album_menu$);
+	if (.@album_choice == .@album_prev_choice) {
+		set .@album_result_start, .@album_result_start - .@album_result_page_size;
+		goto L_ViewBookSearchResults;
+	}
+	if (.@album_choice == .@album_next_choice) {
+		set .@album_result_start, .@album_result_end;
+		goto L_ViewBookSearchResults;
+	}
+	if (.@album_choice == .@album_choice_count + 1)
+		goto L_ViewBookSearch;
+	if (.@album_choice > .@album_choice_count)
+		goto L_ViewBookPage;
+
+	set .@album_cid, .@album_matches[.@album_result_start + .@album_choice - 1];
+	mes needtr("[의상 미리보기]", "[Costume Preview]");
+	if (!iscostumeregistered(.@album_cid) || iscostumeclosetonly(.@album_cid) || !callsub(L_ClosetPreviewApply, .@album_cid)) {
+		mes needtr("이 의상은 미리볼 수 없습니다.", "This costume cannot be previewed.");
+	} else {
+		mes getcostumename(.@album_cid);
+		mes (.PreviewDuration / 1000) + needtr("초 후 원래 모습으로 돌아갑니다.", " seconds until your look reverts.");
+	}
+	next;
+	if (@NEED_CLOSET_PREVIEW_ACTIVE)
+		callsub L_ClosetPreviewRestore;
+	goto L_ViewBookSearchResults;
+
 L_Reward:
 	set .@registered, getcostumeregistercount();
 	set .@total, getcostumeactivecount();
