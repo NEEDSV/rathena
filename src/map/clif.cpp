@@ -13345,12 +13345,23 @@ void clif_parse_StopAttack(int32 fd,map_session_data *sd)
 }
 
 
+static bool clif_cant_move_inventory_cart_items( map_session_data* sd ){
+	if( !pc_iscarton( sd ) || map_getmapflag( sd->m, MF_NOUSECART ) ){
+		return true;
+	}
+
+	const map_data* mapdata = map_getmapdata( sd->m );
+	// The shared battleground lobby has no battleground map flag.
+	const bool allow_storage = sd->state.storage_flag == 1 && mapdata != nullptr &&
+		( mapdata->getMapFlag( MF_BATTLEGROUND ) || strcmp( mapdata->name, "bat_room" ) == 0 );
+	return pc_cant_act2( sd, allow_storage );
+}
+
+
 /// Request to move an item from inventory to cart.
 /// 0126 <index>.W <amount>.L (CZ_MOVE_ITEM_FROM_BODY_TO_CART)
 void clif_parse_PutItemToCart( int32 fd, map_session_data *sd ){
-	if (pc_istrading(sd) || !pc_iscarton(sd) || pc_cant_act2(sd))
-		return;
-	if (map_getmapflag(sd->m, MF_NOUSECART))
+	if (pc_istrading(sd) || clif_cant_move_inventory_cart_items(sd))
 		return;
 
 	const PACKET_CZ_MOVE_ITEM_FROM_BODY_TO_CART* p = reinterpret_cast<PACKET_CZ_MOVE_ITEM_FROM_BODY_TO_CART*>( RFIFOP( fd, 0 ) );
@@ -13367,9 +13378,7 @@ void clif_parse_GetItemFromCart(int32 fd,map_session_data *sd)
 		return;
 	}
 
-	if (!pc_iscarton(sd) || pc_cant_act2(sd))
-		return;
-	if (map_getmapflag(sd->m, MF_NOUSECART))
+	if (clif_cant_move_inventory_cart_items(sd))
 		return;
 
 	const PACKET_CZ_MOVE_ITEM_FROM_CART_TO_BODY* p = reinterpret_cast<PACKET_CZ_MOVE_ITEM_FROM_CART_TO_BODY*>( RFIFOP( fd, 0 ) );
