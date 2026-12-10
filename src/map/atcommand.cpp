@@ -1353,7 +1353,7 @@ ACMD_FUNC(kami){
 
 	sscanf(message, "%255[^\n]", atcmd_output);
 
-	intif_broadcast(atcmd_output, strlen(atcmd_output) + 1, BC_DEFAULT);
+	need_ct_gm_announcement(*sd, atcmd_output);
 
 	return 0;
 }

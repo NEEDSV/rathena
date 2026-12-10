@@ -1,0 +1,59 @@
+--- a/ncommunity/app.py
++++ b/ncommunity/app.py
+@@ -1626,4 +1626,4 @@
+     if settings.member_game_staff:
+         from .board_staff import register
+-        register(app,db,page,actor,game_staff,posted)
++        register(app,db,page,actor,game_staff,posted,approved_content)
+     return app
+--- a/ncommunity/board_staff.py
++++ b/ncommunity/board_staff.py
+@@ -10,5 +10,5 @@
+ 
+ 
+-def register(app, db, page, actor, game_staff, posted):
++def register(app, db, page, actor, game_staff, posted, approved_content):
+     from .app import field, integer, language, new_id, redirect, stop
+ 
+@@ -215,4 +215,6 @@
+         data = await posted(request)
+         withdraw = request.url.path.endswith("/unpublish")
++        notify_requested = not withdraw and data.get("notify_game") == "1"
++        reviewed = approved_content(request)[1] if notify_requested else {}
+         with db.connect(write=True) as conn:
+             post = conn.execute("""SELECT p.board,p.revision FROM posts p
+@@ -234,4 +236,9 @@
+                 event = "post.unpublish_from_members"
+             else:
++                notify_game = (notify_requested and post_id not in reviewed
++                               and post["board"] in ("announcements", "updates", "guides", "events")
++                               and not conn.execute("""SELECT 1 FROM official_post_publications WHERE post_id=?
++                                   UNION ALL SELECT 1 FROM official_post_withdrawals WHERE post_id=? LIMIT 1""",
++                                                    (post_id, post_id)).fetchone())
+                 changed = conn.execute("""INSERT OR IGNORE INTO official_post_publications
+                     (post_id, revision, published_by, published_at) VALUES(?,?,?,?)""",
+@@ -240,4 +247,6 @@
+                                         reference).rowcount
+                 event = "post.publish_to_members"
++                if changed and notify_game:
++                    log(conn, staff, "post.notify_game", f"{post_id}:{post['revision']}")
+             if changed:
+                 log(conn, staff, event, post_id)
+--- a/ncommunity/templates/official_publish.html
++++ b/ncommunity/templates/official_publish.html
+@@ -5,4 +5,8 @@
+   <input type="hidden" name="revision" value="{{ post.revision }}">
+   {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
++  {% if not visible and post.board in ('announcements','updates','guides','events') %}
++  <label class="official-announcement-choice"><input type="checkbox" name="notify_game" value="1" checked>
++    {{ tr('첫 공개 시 인게임 전체 채팅에 알리기','Announce in game on first publication') }}</label>
++  {% endif %}
+   <button type="submit"{% if not visible %} class="primary"{% endif %}>{{ tr('다시 비공개','Make private again') if visible
+     else tr('회원 공개 등록','Publish to members') }}</button>
+--- a/ncommunity/static/community.css
++++ b/ncommunity/static/community.css
+@@ -116,2 +116,4 @@
+ .actions{margin-top:12px}
++.official-announcement-choice{display:flex;align-items:center;gap:7px;margin-block:5px;font-size:.875rem}
++.official-announcement-choice input[type="checkbox"]{display:inline-block;width:auto;margin:0}
+ .comment,.moderation-item{border-top:1px solid var(--line);margin-top:13px;padding-top:13px}

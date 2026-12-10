@@ -102,6 +102,9 @@ enum e_need_ct_stat : uint16 {
 	NCT_STAT_MAX
 };
 
+// Used only after the existing @kami permission check.
+void need_ct_gm_announcement( map_session_data& sd, const char* text );
+
 void do_init_need_chat_translate( void );
 void do_final_need_chat_translate( void );
 

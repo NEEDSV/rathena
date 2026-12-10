@@ -17,6 +17,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -43,6 +45,7 @@
 #include "battleground.hpp"
 #include "channel.hpp"
 #include "chat.hpp"
+#include "chrif.hpp"
 #include "clan.hpp"
 #include "clif.hpp"
 #include "guild.hpp"
@@ -80,6 +83,7 @@ struct s_nct_pending {
 	char channel_alias[CHAN_NAME_LENGTH];
 	t_tick sent;
 	t_tick expire;
+	std::string announcement;	// nonempty only for permission-checked GM broadcasts
 };
 
 struct s_nct_quota {
@@ -426,6 +430,87 @@ static void nct_send_line( map_session_data* tsd, const char* text ){
 	clif_send( buf, WBUFW( buf, 2 ), tsd, SELF );
 }
 
+// The same recipient language used by announcelang for a single map-server.
+static int32 nct_announce_to_player( map_session_data* sd, va_list args ){
+	const char* kr = va_arg(args, const char*);
+	const char* en = va_arg(args, const char*);
+	if( sd->state.active && sd->fd > 0 ){
+		const char* message = need_lang_sanitize(sd->need_lang) == NEED_LANG_EN ? en : kr;
+		clif_broadcast(sd, message, strlen(message) + 1, BC_DEFAULT, SELF);
+	}
+	return 0;
+}
+
+static void nct_announce( const char* kr, const char* en, const char* original ){
+	if( other_mapserver_count > 0 )
+		intif_broadcast(original, strlen(original) + 1, BC_DEFAULT);
+	else
+		map_foreachpc(nct_announce_to_player, kr, en);
+}
+
+static void nct_finish_announcement( const s_nct_pending& p, const char* text, size_t size ){
+	const char* original = p.announcement.c_str();
+	std::string translated;
+	if( text != nullptr ){
+		const size_t limit = nct_cp949_cut(text, strnlen(text, size), NCT_MAX_TEXT);
+		translated.assign(text, limit);
+		if( std::any_of(translated.begin(), translated.end(), [](unsigned char c){ return c < 0x20 || c == 0x7f; }) )
+			translated.clear();
+	}
+	const char* result = translated.empty() ? original : translated.c_str();
+	nct_announce(p.tgt == NEED_LANG_KR ? result : original, p.tgt == NEED_LANG_EN ? result : original, original);
+}
+
+static void nct_web_announcement( void ){
+	// One designated map-server may poll the private spool. The web portal has no spool access.
+	const char* spool = getenv("NEED_WEB_ANNOUNCEMENT_SPOOL");
+	if( spool == nullptr || *spool == '\0' || !chrif_isconnected() )
+		return;
+	std::error_code ec;
+	std::filesystem::directory_iterator it(spool, ec), end;
+	for( ; !ec && it != end; it.increment(ec) ){
+		const auto path = it->path();
+		const std::string id = path.stem().string();
+		if( path.extension() != ".pending" || id.size() != 32 ||
+			id.find_first_not_of("0123456789abcdef") != std::string::npos )
+			continue;
+		if( it->symlink_status(ec).type() != std::filesystem::file_type::regular || ec )
+			return;
+		const auto size = it->file_size(ec);
+		if( ec )
+			return;
+		std::string kr, en;
+		if( size <= static_cast<uintmax_t>(2 * CHAT_SIZE_MAX) ){
+			std::ifstream record(path, std::ios::binary);
+			if( !record )
+				return;
+			std::getline(record, kr);
+			std::getline(record, en);
+			if( record.bad() )
+				return;
+		}
+		auto claimed = path;
+		claimed.replace_extension(".sent");
+		if( std::filesystem::exists(claimed, ec) )
+			continue;
+		if( ec )
+			return;
+		// Claim before dispatch so a process crash cannot broadcast the same post twice.
+		std::filesystem::rename(path, claimed, ec);
+		if( ec )
+			return;
+		const auto valid = [](const std::string& line){
+			return !line.empty() && line.size() <= NCT_MAX_TEXT &&
+				std::none_of(line.begin(), line.end(), [](unsigned char c){ return c < 0x20 || c == 0x7f; });
+		};
+		const auto written = std::filesystem::last_write_time(claimed, ec);
+		if( !ec && std::filesystem::file_time_type::clock::now() - written <= std::chrono::minutes(5) &&
+			valid(kr) && valid(en) )
+			nct_announce(kr.c_str(), en.c_str(), kr.c_str());
+		return; // bound work and broadcast frequency per timer tick
+	}
+}
+
 static void nct_relay_close( const char* why ){
 	if( nct_relay_fd >= 0 ){
 		ShowWarning( "NEED Chat Translate: relay session closed (%s).\n", why );
@@ -622,7 +707,11 @@ static int32 nct_parse( int32 fd ){
 					nct_pending.erase( it );
 					nct_stat( NCT_STAT_RTT_MS_TOTAL, static_cast<uint32>( DIFF_TICK( now, p.sent ) ) );
 					nct_stat( NCT_STAT_RTT_COUNT );
-					if( DIFF_TICK( now, p.expire ) > 0 ){
+					if( !p.announcement.empty() ){
+						const bool valid = DIFF_TICK(now, p.expire) <= 0 &&
+							(status == NCT_ST_OK || status == NCT_ST_CACHED);
+						nct_finish_announcement(p, valid ? RFIFOCP(fd, NCT_RES_HEADER) : nullptr, len - NCT_RES_HEADER);
+					}else if( DIFF_TICK( now, p.expire ) > 0 ){
 						nct_stat( NCT_STAT_EXPIRED );	// too late: an old line after newer chat is worse than none
 					}else if( status == NCT_ST_OK || status == NCT_ST_CACHED ){
 						nct_stat( NCT_STAT_RES_OK );
@@ -773,6 +862,7 @@ static void nct_ensure_listener( t_tick now ){
 
 static TIMER_FUNC( nct_timer ){
 	nct_ensure_listener( tick );
+	nct_web_announcement();
 
 	// the unique-receiver sets cover one Korean calendar day (UTC+9, no DST); the relay keeps
 	// the largest value it saw per day, which is the day's unique count
@@ -795,6 +885,8 @@ static TIMER_FUNC( nct_timer ){
 	// expire answers that did not come in time
 	for( auto it = nct_pending.begin(); it != nct_pending.end(); ){
 		if( DIFF_TICK( tick, it->second.expire ) > 0 ){
+			if( !it->second.announcement.empty() )
+				nct_finish_announcement(it->second, nullptr, 0);
 			nct_stat( NCT_STAT_EXPIRED );
 			it = nct_pending.erase( it );
 		}else
@@ -847,6 +939,68 @@ static bool nct_global_take( t_tick now ){
 		return false;
 	nct_global_minute_count++;
 	return true;
+}
+
+static void nct_request( s_nct_pending p, uint8 src, const char* body, size_t len, uint32 timeout ){
+	uint32 req_id = nct_next_req_id++;
+	if( nct_next_req_id == 0 )
+		nct_next_req_id = 1;
+	p.expire = p.sent + timeout;
+	const int32 fd = nct_relay_fd;
+	const uint16 flen = static_cast<uint16>(NCT_REQ_HEADER + len);
+	WFIFOHEAD(fd, flen);
+	WFIFOW(fd, 0) = NCT_CMD_REQ;
+	WFIFOW(fd, 2) = flen;
+	WFIFOL(fd, 4) = req_id;
+	WFIFOB(fd, 8) = p.chan;
+	WFIFOB(fd, 9) = src;
+	WFIFOB(fd, 10) = p.tgt;
+	WFIFOB(fd, 11) = 0;
+	WFIFOL(fd, 12) = p.speaker_cid;
+	WFIFOL(fd, 16) = timeout;
+	memcpy(WFIFOP(fd, NCT_REQ_HEADER), body, len);
+	WFIFOSET(fd, flen);
+	nct_pending.emplace(req_id, std::move(p));
+	nct_stat(NCT_STAT_REQUESTS);
+}
+
+void need_ct_gm_announcement( map_session_data& sd, const char* text ){
+	const char* enabled = getenv("NEED_GM_ANNOUNCEMENT_TRANSLATION");
+	const size_t len = strlen(text);
+	const int32 src = nct_detect_lang(text, len);
+	const int32 fd = nct_relay_fd;
+	const t_tick now = gettick();
+	if( enabled == nullptr || strcmp(enabled, "1") != 0 || other_mapserver_count > 0 ||
+		len > NCT_MAX_TEXT || src < 0 || !nct_service_on() || nct_token.empty() ||
+		fd < 0 || !session_isActive(fd) || session[fd]->wdata_size > 128 * 1024 ){
+		intif_broadcast(text, len + 1, BC_DEFAULT);
+		return;
+	}
+
+	const uint8 target = src == NEED_LANG_KR ? NEED_LANG_EN : NEED_LANG_KR;
+	bool needs_translation = false;
+	map_foreachpc([](map_session_data* recipient, va_list args) -> int32 {
+		const int32 lang = va_arg(args, int32);
+		bool* found = va_arg(args, bool*);
+		if( recipient->state.active && recipient->fd > 0 && need_lang_sanitize(recipient->need_lang) == lang )
+			*found = true;
+		return 0;
+	}, static_cast<int32>(target), &needs_translation);
+	if( !needs_translation || nct_blocked(&sd) ||
+		nct_pending.size() >= static_cast<size_t>(battle_config.need_chat_translate_max_inflight) ||
+		!nct_quota_take(sd.status.char_id, now) || !nct_global_take(now) ){
+		intif_broadcast(text, len + 1, BC_DEFAULT);
+		return;
+	}
+
+	s_nct_pending pending{};
+	pending.chan = NCT_SAY; // same protocol, policy limits and accounting as existing chat
+	pending.tgt = target;
+	pending.speaker_cid = sd.status.char_id;
+	pending.sent = now;
+	pending.announcement = text;
+	nct_request(std::move(pending), static_cast<uint8>(src), text, len,
+		std::min<uint32>(battle_config.need_chat_translate_timeout, 3000));
 }
 
 // ---------------------------------------------------------------- the hook
@@ -945,30 +1099,8 @@ static void nct_on_line( map_session_data* sd, e_need_ct_chan chan, const char* 
 			break;
 		}
 
-		uint32 req_id = nct_next_req_id++;
-
-		if( nct_next_req_id == 0 )
-			nct_next_req_id = 1;
 		p.sent = now;
-		p.expire = now + battle_config.need_chat_translate_timeout;
-
-		uint16 flen = static_cast<uint16>( NCT_REQ_HEADER + len );
-
-		WFIFOHEAD( fd, flen );
-		WFIFOW( fd, 0 ) = NCT_CMD_REQ;
-		WFIFOW( fd, 2 ) = flen;
-		WFIFOL( fd, 4 ) = req_id;
-		WFIFOB( fd, 8 ) = chan;
-		WFIFOB( fd, 9 ) = static_cast<uint8>( src );
-		WFIFOB( fd, 10 ) = p.tgt;
-		WFIFOB( fd, 11 ) = 0;
-		WFIFOL( fd, 12 ) = p.speaker_cid;	// for the relay's per-speaker limit; never sent to the API
-		WFIFOL( fd, 16 ) = static_cast<uint32>( battle_config.need_chat_translate_timeout );
-		memcpy( WFIFOP( fd, NCT_REQ_HEADER ), body, len );
-		WFIFOSET( fd, flen );
-
-		nct_pending[req_id] = p;
-		nct_stat( NCT_STAT_REQUESTS );
+		nct_request(std::move(p), static_cast<uint8>(src), body, len, battle_config.need_chat_translate_timeout);
 	}while( false );
 
 	uint32 us = static_cast<uint32>( std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now() - t0 ).count() );
