@@ -500,7 +500,7 @@ OnInit:
 // 제외: #9410(2025)에서 추가된 불굴(Tenacity, 29706~29715)과 변경된 성공률
 //============================================================
 // NEED: 원래 위치 lhz_dun_n,134,265,2 -> 구 페이욘 전사자의 무덤 입장 NPC 옆 (2026-10-19 간담회, 운영자 지정 좌표)
-payo2,71,149,5	script	헤매는 사념#JCv2	4_CENERE,{ if (select(needtr("새 인챈트 창으로 진행", "Use the new enchant window"), needtr("기존 방식으로 대화", "Continue as before")) == 1) { callfunc "F_NeedEnchantV2", "OLD_HELM"; end; } // NEED Enchant V2 hook (OLD_HELM)
+payo2,71,149,5	script	헤매는 사념#JCv2	4_CENERE,{	switch (select(needtr("새 인챈트 창으로 진행", "Use the new enchant window"), needtr("기존 방식으로 대화", "Continue as before"), needtr("3·4번 스탯 인챈트 재추첨", "Reroll slot 3 or 4 stat enchant"))) { case 1: callfunc "F_NeedEnchantV2", "OLD_HELM"; end; case 3: goto S_Reroll; } // NEED Enchant V2 hook (OLD_HELM)
 	disable_items;
 	npctalk needtr("크크... 느껴진다...", "Kkk... I can... sense..."), "", bc_self;
 	mes needtr("[헤매는 사념]", "[Wandering Mind]");
@@ -843,6 +843,47 @@ S_HeadTopBound:
 			return @inventorylist_bound[.@i];
 	}
 	return 0;
+
+S_Reroll:
+	disable_items;
+	.@equip_id = getequipid(EQI_HEAD_TOP);
+	mes needtr("[헤매는 사념]", "[Wandering Mind]");
+	if (.@equip_id < 18971 || .@equip_id > 18984) {
+		mes needtr("머리 상단에 낡은 투구를 착용해 주세요.", "Equip an Old Helmet in your upper headgear slot.");
+		close;
+	}
+
+	mes needtr("재추첨할 스탯 인챈트 슬롯을 선택해 주세요.", "Choose a stat enchant slot to reroll.");
+	.@choice = select(needtr("3번 슬롯", "Slot 3"), needtr("4번 슬롯", "Slot 4"), needtr("취소", "Cancel"));
+	if (.@choice == 3)
+		close;
+	.@slot = .@choice + 1;
+	.@current = getequipcardid(EQI_HEAD_TOP, .@slot);
+	if (.@current <= 0) {
+		mes needtr("해당 슬롯에 먼저 인챈트를 부여해 주세요.", "Enchant that slot before rerolling it.");
+		close;
+	}
+
+	.@unique_id$ = getequipuniqueid(EQI_HEAD_TOP);
+	.@fragments = 10;
+	.@fee = 1000000;
+	.@fee$ = callfunc("F_InsertComma", .@fee);
+	mes getitemname(.@equip_id) + " / " + needtr("슬롯 ", "Slot ") + (.@slot + 1) + " / " + getitemname(.@current);
+	mes needtr("비용: 원념의 파편 " + .@fragments + "개 + " + .@fee$ + " 제니", "Cost: " + .@fragments + " Grudge Fragments + " + .@fee$ + " Zeny");
+	mes needtr("선택한 슬롯의 스탯만 재추첨합니다. 같은 옵션이 다시 나올 수 있습니다.", "Only the selected slot is rerolled. The same enchant can roll again.");
+	if (select(needtr("재추첨한다", "Reroll"), needtr("취소", "Cancel")) == 2)
+		close;
+
+	.@result = need_old_helm_reroll(.@slot, .@equip_id, .@current, .@unique_id$, .@fragments, .@fee);
+	if (.@result > 0)
+		mes needtr("재추첨 결과: ", "Reroll result: ") + getitemname(.@result);
+	else if (.@result == -1)
+		mes needtr("원념의 파편이 부족합니다.", "You do not have enough Grudge Fragments.");
+	else if (.@result == -2)
+		mes needtr("제니가 부족합니다.", "You do not have enough Zeny.");
+	else
+		mes needtr("재추첨할 수 없습니다. 착용한 투구와 기존 인챈트를 확인해 주세요.", "Check the equipped helmet and its current enchant.");
+	close;
 
 OnInit:
 	setnpcnameen "Wandering Mind";

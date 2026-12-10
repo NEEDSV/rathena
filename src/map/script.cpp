@@ -28541,6 +28541,65 @@ BUILDIN_FUNC(item_enchant){
 #endif
 }
 
+BUILDIN_FUNC(need_old_helm_reroll){
+	map_session_data* sd;
+	if( !script_rid2sd( sd ) ){
+		return SCRIPT_CMD_FAILURE;
+	}
+
+	const int32 slot = script_getnum( st, 2 );
+	const int16 index = pc_checkequip( sd, EQP_HEAD_TOP );
+	const int32 fragments = script_getnum( st, 6 );
+	const int32 fee = script_getnum( st, 7 );
+	if( ( slot != 2 && slot != 3 ) || index < 0 || fragments <= 0 || fee <= 0 ){
+		script_pushint( st, 0 );
+		return SCRIPT_CMD_SUCCESS;
+	}
+
+	constexpr t_itemid grudge_fragment = 23016;
+	struct item& helmet = sd->inventory.u.items_inventory[index];
+	const item_data* data = sd->inventory_data[index];
+	const auto group = item_enchant_db.find( 10048 ); // OLD_HELM_BASIC
+	if( !group || !data || slot < data->slots || !helmet.identify || helmet.attribute ||
+		itemdb_isspecial( helmet.card[0] ) || !util::vector_exists( group->target_item_ids, helmet.nameid ) ||
+		helmet.nameid != script_getnum( st, 3 ) || helmet.card[slot] != script_getnum( st, 4 ) ||
+		std::to_string( helmet.unique_id ) != script_getstr( st, 5 ) ){
+		script_pushint( st, 0 );
+		return SCRIPT_CMD_SUCCESS;
+	}
+
+	const auto slot_config = util::umap_find( group->slots, static_cast<uint16>( slot ) );
+	const auto pool = slot_config ? util::umap_find( slot_config->normal.enchants, uint16{ 0 } ) : nullptr;
+	if( !pool || !util::umap_find( pool->enchants, helmet.card[slot] ) ){
+		script_pushint( st, 0 );
+		return SCRIPT_CMD_SUCCESS;
+	}
+
+	const auto enchant = itemdb_enchant_pick( *pool );
+	if( !enchant ){
+		script_pushint( st, 0 );
+		return SCRIPT_CMD_SUCCESS;
+	}
+	if( sd->status.zeny < fee ){
+		script_pushint( st, -2 );
+		return SCRIPT_CMD_SUCCESS;
+	}
+	if( pc_delitem_by_nameid( sd, grudge_fragment, fragments, 0, 0, LOG_TYPE_ENCHANT ) != 0 ){
+		script_pushint( st, -1 );
+		return SCRIPT_CMD_SUCCESS;
+	}
+	// Payment and mutation complete in the same map-server tick without yielding to the client.
+	pc_payzeny( sd, fee, LOG_TYPE_ENCHANT );
+	log_pick_pc( sd, LOG_TYPE_ENCHANT, -1, &helmet );
+	helmet.card[slot] = enchant->item_id;
+	log_pick_pc( sd, LOG_TYPE_ENCHANT, 1, &helmet );
+	clif_inventorylist( sd );
+	status_calc_pc( sd, SCO_FORCE );
+	chrif_save( sd, CSAVE_NORMAL | CSAVE_INVENTORY );
+	script_pushint( st, enchant->item_id );
+	return SCRIPT_CMD_SUCCESS;
+}
+
 /**
 * Generate item link string for client
 * itemlink(<item_id>,<refine>,<card0>,<card1>,<card2>,<card3>,<enchantgrade>{,<RandomIDArray>,<RandomValueArray>,<RandomParamArray>});
@@ -30195,6 +30254,7 @@ struct script_function buildin_func[] = {
 	BUILDIN_DEF(add_reputation_points, "ii?"),
 	BUILDIN_DEF(item_reform, "??"),
 	BUILDIN_DEF(item_enchant, "i?"),
+	BUILDIN_DEF(need_old_helm_reroll, "iiisii"),
 	BUILDIN_DEF(itemlink, "i?????????"),
 	BUILDIN_DEF(mesitemlink, "v??"),
 	BUILDIN_DEF(addfame, "i?"),
