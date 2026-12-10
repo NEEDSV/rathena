@@ -1208,32 +1208,18 @@ function	script	F_NeedFridayApply	{
 		return 0;
 	}
 
-	// 2. 원석 (부족하면 엔진이 아무것도 지우지 않고 스크립트를 끝낸다: 이 앞에서는 바뀐 것이 없다)
-	delitem .@ore, .@ore_n;
-	if (countitem(.@ore) != .@ore_before - .@ore_n) {
-		.@ok = callfunc("F_NeedFridayRefund", .@ore, .@ore_before - countitem(.@ore), 0, .@ore_before, .@zeny_before);
-		logmes .@tag$ + " -> " + (.@ok ? "FAILED stage ore, rolled back" : "CONSISTENCY stage ore, rollback failed");
-		return .@ok ? 0 : -1;
-	}
-
-	// 3. 제니 (설정이 거부되면 제니는 그대로다)
-	Zeny -= .@cost;
-	if (Zeny != .@zeny_before - .@cost) {
-		.@ok = callfunc("F_NeedFridayRefund", .@ore, .@ore_n, .@zeny_before - Zeny, .@ore_before, .@zeny_before);
-		logmes .@tag$ + " -> " + (.@ok ? "FAILED stage zeny, rolled back" : "CONSISTENCY stage zeny, rollback failed");
-		return .@ok ? 0 : -1;
-	}
-
-	// 4. 새 장신구 (교체만). getitem2 는 실패해도 스크립트를 멈추지 않으므로 개수로 확인한다.
+	// 2. 새 장신구 (교체만) 먼저 (5단계 T22 순서): 지급하지 못하면 아무것도 바꾸지 않는다.
+	//    getitem2 는 실패해도 스크립트를 멈추지 않고 바닥에 떨어뜨리지도 않으므로 개수로 확인한다.
 	.@nidx = -1;
 	if (.@mode == 1) {
 		getitem2 .@id, 1, 1, .@refine, 0, .@nc[0], .@nc[1], .@nc[2], .@nc[3];
 		if (countitem(.@id) != .@cnt + 1) {
-			.@ok = callfunc("F_NeedFridayRefund", .@ore, .@ore_n, .@cost, .@ore_before, .@zeny_before);
-			if (countitem(.@id) != .@cnt)
-				.@ok = 0;
-			logmes .@tag$ + " -> " + (.@ok ? "FAILED stage grant, rolled back" : "CONSISTENCY stage grant, rollback failed");
-			return .@ok ? 0 : -1;
+			if (countitem(.@id) != .@cnt) {
+				logmes .@tag$ + " -> CONSISTENCY stage grant, count " + countitem(.@id) + " (was " + .@cnt + ")";
+				return -1;
+			}
+			logmes .@tag$ + " -> FAILED stage grant, nothing changed";
+			return 0;
 		}
 		getinventorylist;
 		.@found = 0;
@@ -1249,6 +1235,25 @@ function	script	F_NeedFridayApply	{
 		}
 	}
 
+	// 3. 원석. 이 엔진의 delitem 은 모자라면 지우지 않고 계속 진행하므로 개수로 확인한다.
+	delitem .@ore, .@ore_n;
+	if (countitem(.@ore) != .@ore_before - .@ore_n) {
+		.@rb = callfunc("F_NeedFridayRollback", .@mode, .@nidx, .@id, .@cnt, .@slot, .@uid$, .@ore, .@ore_before - countitem(.@ore), 0, .@ore_before, .@zeny_before);
+		return callfunc("F_NeedFridayRbLog", .@rb, .@tag$, "ore", .@nidx);
+	}
+
+	// 4. 제니. Zeny 설정은 결과가 음수일 때만 거부되고, 거부되면 엔진이 스크립트를 끝낸다(되돌릴 기회가 없다).
+	//    그래서 차감 바로 앞에서 잔액을 다시 확인해 거부될 수 없는 경우에만 차감한다.
+	if (Zeny < .@cost) {
+		.@rb = callfunc("F_NeedFridayRollback", .@mode, .@nidx, .@id, .@cnt, .@slot, .@uid$, .@ore, .@ore_n, 0, .@ore_before, .@zeny_before);
+		return callfunc("F_NeedFridayRbLog", .@rb, .@tag$, "zeny", .@nidx);
+	}
+	Zeny -= .@cost;
+	if (Zeny != .@zeny_before - .@cost) {
+		.@rb = callfunc("F_NeedFridayRollback", .@mode, .@nidx, .@id, .@cnt, .@slot, .@uid$, .@ore, .@ore_n, .@zeny_before - Zeny, .@ore_before, .@zeny_before);
+		return callfunc("F_NeedFridayRbLog", .@rb, .@tag$, "zeny", .@nidx);
+	}
+
 	// 5. 원래 장신구 (장착 위치의 인덱스). 지워졌는지는 그 인덱스에 같은 아이템이 남았는지로 확인한다.
 	.@del = delitemidx(.@oidx, 1);
 	getinventorylist;
@@ -1258,21 +1263,42 @@ function	script	F_NeedFridayApply	{
 			.@left = 1;
 	}
 	if (!.@del || .@left || countitem(.@id) != .@cnt + (.@mode == 1 ? 0 : -1)) {
-		if (.@mode == 1) {
-			// 새 장신구를 회수하고, 원래 장신구가 그대로 장착되어 있는지 확인한다.
-			// 회수하지 못하면 환급하지 않는다 (스크립트의 && 는 단락 평가가 아니므로 if 로 나눈다).
-			.@back = delitemidx(.@nidx, 1);
-			if (!.@back || countitem(.@id) != .@cnt || getequipuniqueid(.@slot) != .@uid$) {
-				logmes .@tag$ + " -> CONSISTENCY stage delete_original, new copy index " + .@nidx + " not taken back, no refund";
-				return -1;
-			}
-		}
-		.@ok = callfunc("F_NeedFridayRefund", .@ore, .@ore_n, .@cost, .@ore_before, .@zeny_before);
-		logmes .@tag$ + " -> " + (.@ok ? "FAILED stage delete_original, rolled back" : "CONSISTENCY stage delete_original, refund failed");
-		return .@ok ? 0 : -1;
+		.@rb = callfunc("F_NeedFridayRollback", .@mode, .@nidx, .@id, .@cnt, .@slot, .@uid$, .@ore, .@ore_n, .@cost, .@ore_before, .@zeny_before);
+		return callfunc("F_NeedFridayRbLog", .@rb, .@tag$, "delete_original", .@nidx);
 	}
 	logmes .@tag$ + " -> OK" + (.@mode == 1 ? " new index " + .@nidx : "");
 	return 1;
+}
+
+// NEED 5.1단계 F07: 지급·차감 되돌리기. 새 장신구를 먼저 회수하고(교체일 때), 회수했을 때만 차감분을 돌려준다.
+// getarg: 0 = mode, 1 = 새 장신구 인덱스, 2 = 아이템 ID, 3 = 원래 개수, 4 = 장착 위치, 5 = 고유 ID,
+//         6 = 원석 ID, 7 = 돌려줄 원석, 8 = 돌려줄 제니, 9 = 원래 원석 수, 10 = 원래 제니
+// 반환: 1 = 모두 원래대로, 0 = 새 장신구는 회수했지만 환급이 맞지 않음, -1 = 새 장신구를 회수하지 못함(환급하지 않음)
+function	script	F_NeedFridayRollback	{
+	if (getarg(0) == 1) {
+		.@nidx = getarg(1);
+		.@back = delitemidx(.@nidx, 1);
+		// 스크립트의 && 는 단락 평가가 아니므로 조건을 나눠 확인한다.
+		if (!.@back)
+			return -1;
+		if (countitem(getarg(2)) != getarg(3) || getequipuniqueid(getarg(4)) != getarg(5))
+			return -1;
+	}
+	return callfunc("F_NeedFridayRefund", getarg(6), getarg(7), getarg(8), getarg(9), getarg(10));
+}
+
+// NEED 5.1단계 F07: 되돌리기 결과 기록. getarg: 0 = F_NeedFridayRollback 결과, 1 = 기록 머리말, 2 = 단계, 3 = 새 장신구 인덱스
+// 반환: 0 = 되돌림(아무것도 바뀌지 않음), -1 = 확인 필요(운영자)
+function	script	F_NeedFridayRbLog	{
+	if (getarg(0) == 1) {
+		logmes getarg(1) + " -> FAILED stage " + getarg(2) + ", rolled back";
+		return 0;
+	}
+	if (getarg(0) == 0)
+		logmes getarg(1) + " -> CONSISTENCY stage " + getarg(2) + ", refund failed";
+	else
+		logmes getarg(1) + " -> CONSISTENCY stage " + getarg(2) + ", new copy index " + getarg(3) + " not taken back, no refund";
+	return -1;
 }
 
 // NEED 5.1단계 F07: 차감분 환급. getarg: 0 = 원석 ID, 1 = 돌려줄 원석, 2 = 돌려줄 제니, 3 = 원래 원석 수, 4 = 원래 제니
