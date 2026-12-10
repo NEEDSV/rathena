@@ -23532,12 +23532,11 @@ void clif_refineui_info( map_session_data* sd, uint16 index ){
 
 	std::shared_ptr<s_refine_level_info> info = refine_db.findLevelInfo( *id, *item );
 
-	// In protection mode the server selects the blessing stacks, so hide the client checkbox.
+	// NEED 2026-12-10 QA GE-01: always show the blessing box. In the combined mode (refineui_use_blessing)
+	// the server uses the blessings on every attempt whether the box is ticked or not (bound stacks first).
 	p->blacksmithBlessing = 0;
 	if( info != nullptr ){
-		if( !sd->state.refineui_use_blessing ){
-			p->blacksmithBlessing = static_cast<decltype(p->blacksmithBlessing)>( info->blessing_amount );
-		}
+		p->blacksmithBlessing = static_cast<decltype(p->blacksmithBlessing)>( info->blessing_amount );
 
 		for( uint16 i = REFINE_COST_NORMAL, count = 0; i < REFINE_COST_MAX; i++ ){
 			std::shared_ptr<s_refine_cost> cost = util::umap_find( info->costs, i );
