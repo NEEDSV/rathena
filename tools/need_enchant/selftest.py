@@ -45,8 +45,8 @@ def main():
           d.get(0) == 59 and d.get(4835) == 200 and d.get(4836) == 50)
 
     sarah = parity.read_lines(os.path.join(REPO, 'npc/NEED/instances/SarahAndFenrir.txt'))
-    left = parity.loop_table(sarah, 537, 538, 457, 420, 421)
-    right = parity.loop_table(sarah, 537, 538, 457, 426, 427)
+    left = parity.loop_table(sarah, 535, 536, 455, 418, 419)
+    right = parity.loop_table(sarah, 535, 536, 455, 424, 425)
     check('parity: Sarah left loop rand(100) = 21/20/20/20 + overflow 19',
           list(left.values()) == [21, 20, 20, 20, 19] and left.get('OVERFLOW') == 19)
     check('parity: Sarah right loop = 11 + 10x5 + overflow 39',
