@@ -23561,10 +23561,10 @@ void clif_refineui_info( map_session_data* sd, uint16 index ){
 
 	if( sd->state.refineui_use_blessing ){
 		if( info == nullptr || info->blessing_amount == 0 ){
-			clif_displaymessage( fd, msg_txt( sd, 1901 ) );
+			clif_displaymessage( fd, msg_txt( sd, 1101 ) );
 		}else{
 			char message[256];
-			safesnprintf( message, sizeof( message ), msg_txt( sd, 1900 ),
+			safesnprintf( message, sizeof( message ), msg_txt( sd, 1100 ),
 				static_cast<unsigned int>( info->blessing_amount ), pc_inventory_count( sd, ITEMID_BLACKSMITH_BLESSING ) );
 			clif_displaymessage( fd, message );
 		}
@@ -23699,13 +23699,13 @@ void clif_parse_refineui_refine( int32 fd, map_session_data* sd ){
 		blacksmith_amount = info->blessing_amount;
 
 		if( blacksmith_amount == 0 ){
-			clif_displaymessage( fd, msg_txt( sd, 1901 ) );
+			clif_displaymessage( fd, msg_txt( sd, 1101 ) );
 			return;
 		}
 
 		// Check the combined count before charging zeny or consuming any materials.
 		if( !need_collect_stacks( sd, ITEMID_BLACKSMITH_BLESSING, blacksmith_amount, blacksmith_stacks ) ){
-			clif_displaymessage( fd, msg_txt( sd, 1902 ) );
+			clif_displaymessage( fd, msg_txt( sd, 1102 ) );
 			return;
 		}
 	}

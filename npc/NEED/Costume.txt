@@ -1950,8 +1950,16 @@ L_ClosetPreviewApply:
 
 	changelook .@pv_look_type, .@pv_view;
 
+	// NEED 2026-12-10 QA UI-02: addtimer 이벤트는 플레이어가 NPC 대화 중이면 대화가 끝날 때까지 밀려서
+	// 30초가 지나도 모습이 돌아오지 않았다. 대화와 무관하게 돌리도록 NEED_CostumePreviewEnd 의 sleep 으로 처리한다.
+	// 미리보기마다 서버 전체 일련번호를 붙이고, 그 번호가 아직 현재 미리보기일 때만 되돌린다.
 	deltimer strnpcinfo(3) + "::OnCostumePreviewEnd";
-	addtimer .PreviewDuration, strnpcinfo(3) + "::OnCostumePreviewEnd";
+	set $@NEED_PV_SERIAL, $@NEED_PV_SERIAL + 1;
+	set @NEED_CLOSET_PREVIEW_SEQ, $@NEED_PV_SERIAL;
+	set $@NEED_PV_AID, getcharid(3);
+	set $@NEED_PV_SEQ, @NEED_CLOSET_PREVIEW_SEQ;
+	set $@NEED_PV_MS, .PreviewDuration;
+	donpcevent "NEED_CostumePreviewEnd::OnStart";
 
 	return 1;
 
@@ -1967,6 +1975,7 @@ L_ClosetPreviewRestore:
 	set @NEED_CLOSET_PREVIEW_LOOK_TYPE, 0;
 	set @NEED_CLOSET_PREVIEW_OLD_VIEW, 0;
 	set @NEED_CLOSET_PREVIEW_NEW_VIEW, 0;
+	set @NEED_CLOSET_PREVIEW_SEQ, 0;
 	return;
 
 L_IsCostumeEquipped:
@@ -3221,4 +3230,34 @@ L_StoneEnchantDual:
 	mes needtr("^FF8000현재 착용 중인 의상에는 즉시 반영되지 않습니다.^000000", "^FF8000It does not apply to the costume you are wearing right now.^000000");
 	mes needtr("^FF8000옷장에서 다시 꺼내면 적용됩니다.^000000", "^FF8000It applies when you take it out of the wardrobe again.^000000");
 	close;
+}
+
+// NEED 2026-12-10 QA UI-02: 의상 미리보기 자동 복귀.
+// NEED 의상 도감의 L_ClosetPreviewApply 가 $@NEED_PV_* 를 채우고 OnStart 를 부른다 (donpcevent 는 바로 실행되므로
+// 값은 sleep 전에 읽힌다). 플레이어 없이 sleep 한 뒤 attachrid 로 붙어 되돌린다. 대화 중이어도 엔진이 원래 대화를
+// 백업했다가 이 스크립트가 끝나면 복원한다. 그 사이 다른 미리보기로 바뀌었거나(번호 다름) 이미 되돌렸거나
+// 접속을 끊었으면(임시 변수 0) 아무것도 하지 않는다.
+-	script	NEED_CostumePreviewEnd	-1,{
+	end;
+
+OnStart:
+	.@aid = $@NEED_PV_AID;
+	.@seq = $@NEED_PV_SEQ;
+	.@ms = $@NEED_PV_MS;
+	if (.@aid <= 0 || .@seq <= 0 || .@ms <= 0)
+		end;
+	sleep .@ms;
+	if (!attachrid(.@aid))
+		end;
+	if (!@NEED_CLOSET_PREVIEW_ACTIVE || @NEED_CLOSET_PREVIEW_SEQ != .@seq)
+		end;
+	deltimer "NEED 의상 도감::OnCostumePreviewEnd";
+	changelook @NEED_CLOSET_PREVIEW_LOOK_TYPE, @NEED_CLOSET_PREVIEW_OLD_VIEW;
+	set @NEED_CLOSET_PREVIEW_ACTIVE, 0;
+	set @NEED_CLOSET_PREVIEW_LOOK_TYPE, 0;
+	set @NEED_CLOSET_PREVIEW_OLD_VIEW, 0;
+	set @NEED_CLOSET_PREVIEW_NEW_VIEW, 0;
+	set @NEED_CLOSET_PREVIEW_SEQ, 0;
+	dispbottom needtr("의상 미리보기가 종료되었습니다.", "The costume preview has ended.");
+	end;
 }
