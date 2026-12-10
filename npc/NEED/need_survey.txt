@@ -14,6 +14,12 @@
 //=   진행 중인 설문의 문항 순서나 선택지 순서를 바꾸면 이미 저장된 답변과
 //=   번호가 어긋난다. 내용을 바꿀 때는 반드시 .SurveyID 도 함께 바꾼다.
 //=
+//= 한/영 표시
+//=   EN 클라이언트(getneedlang() == 1)에는 .SurveyTitleEN$ / .QuestionEN$ / .ChoiceEN$
+//=   를 보여 준다. DB(question_text / selected_text)와 @surveygm 통계에는 언어와
+//=   상관없이 한국어 문구를 저장하므로 KR/EN 응답이 한 통계로 합쳐진다.
+//=   EN 선택지는 KR 선택지와 개수·순서가 같아야 한다 (다르면 설문이 켜지지 않음).
+//=
 //= 참여 조건
 //=   Base Level >= .MinLevel 이고, 현재 .SurveyID 에 대해
 //=   같은 계정의 완료 기록도, 현재 접속 IP 의 완료 기록도 없을 것.
@@ -32,8 +38,9 @@ OnInit:
 	// [운영 설정] 설문을 바꿀 때는 이 구역만 수정한다.
 	//--------------------------------------------------------
 	.SurveyEnabled = 0;			// 1 = 진행 / 0 = 중지 (중지 시 로그인 때 DB 조회도 하지 않음)
-	.SurveyID = 1;				// 바꾸면 새로운 설문 (과거 참여자도 다시 참여 가능)
-	.SurveyTitle$ = "NEED 서버 만족도 조사";
+	.SurveyID = 2;				// 바꾸면 새로운 설문 (과거 참여자도 다시 참여 가능)
+	.SurveyTitle$   = "WOE(공성전) 오픈 수요 조사";
+	.SurveyTitleEN$ = "WoE (GvG) Interest Survey";
 
 	.MinLevel = 175;			// 이 Base Level 이상만 참여
 	.PopupDelay = 1500;			// 로그인 후 설문창을 띄우기까지 대기 시간 (ms)
@@ -43,18 +50,20 @@ OnInit:
 
 	// 완료 보상 - 아이템 ID 와 수량을 같은 순서로 적는다. 보상이 없으면 두 줄 모두 비운다.
 	setarray .RewardItem[0],   399990;
-	setarray .RewardAmount[0], 100;
+	setarray .RewardAmount[0], 1;
 
 	// 문항 - .Question$[번호] = 질문, .Choice$[번호] = 선택지 (':' 로 구분, 2~10개)
 	//        번호는 1 부터 빠짐없이 이어서 쓴다. 문항 수 제한은 없다.
-	.Question$[1] = "현재 서버에서 가장 개선이 필요하다고 생각하는 콘텐츠는?";
-	.Choice$[1]   = "사냥:전장:인던:장비 성장:이벤트:기타";
+	//        .QuestionEN$ / .ChoiceEN$ 는 같은 번호의 영문 표시용 (선택지 개수·순서 동일).
+	.Question$[1]   = "WOE(공성전)가 열린다면 참여하실 의향이 있으신가요?";
+	.Choice$[1]     = "참여하겠다:참여하지 않겠다:잘 모르겠다";
+	.QuestionEN$[1] = "If WoE (GvG) opens, would you take part in it?";
+	.ChoiceEN$[1]   = "Yes, I will join:No, I will not join:Not sure yet";
 
-	.Question$[2] = "현재 서버 난이도에 대해 어떻게 생각하시나요?";
-	.Choice$[2]   = "매우 쉬움:쉬움:적당함:어려움:매우 어려움";
-
-	.Question$[3] = "NEED 서버를 주변에 추천할 의향이 있으신가요?";
-	.Choice$[3]   = "적극 추천:추천:보통:비추천:적극 비추천";
+	.Question$[2]   = "WOE(공성전)가 열린다면 어떤 방식을 원하시나요?";
+	.Choice$[2]     = "WoE 1 (FE, 기존 공성전):WoE 2 (SE, 신 공성전):상관없음";
+	.QuestionEN$[2] = "If WoE (GvG) opens, which type would you like?";
+	.ChoiceEN$[2]   = "WoE 1 (FE):WoE 2 (SE):No preference";
 
 	//--------------------------------------------------------
 	// 설정 검증 (수정 불필요)
@@ -91,7 +100,23 @@ OnInit:
 		}
 		if (callfunc("F_NEED_Survey_Len", .Question$[.@q], 0) > 255)
 			callsub L_Err,"Q" + .@q + " text is longer than 255";
+
+		// 영문 표시용 문항 / 선택지
+		deletearray .@opt$;
+		explode(.@opt$, .ChoiceEN$[.@q], ":");
+		if (.QuestionEN$[.@q] == "")
+			callsub L_Err,"Q" + .@q + " has no .QuestionEN$";
+		if (.ChoiceEN$[.@q] == "" || countstr(.ChoiceEN$[.@q], ":") + 1 != getarraysize(.@opt$) || getarraysize(.@opt$) != .@n)
+			callsub L_Err,"Q" + .@q + " .ChoiceEN$ must have the same number of non-empty choices as .Choice$ (" + .@n + ")";
+		for (.@i = 0; .@i < getarraysize(.@opt$); .@i++) {
+			if (.@opt$[.@i] == "" || getstrlen(.@opt$[.@i]) > 100)
+				callsub L_Err,"Q" + .@q + " EN choice " + (.@i + 1) + " is empty or longer than 100";
+		}
 	}
+	if (getarraysize(.QuestionEN$) > .QuestionCount + 1 || getarraysize(.ChoiceEN$) > .QuestionCount + 1)
+		callsub L_Err,".QuestionEN$ / .ChoiceEN$ has more entries than .Question$";
+	if (.SurveyTitleEN$ == "")
+		callsub L_Err,".SurveyTitleEN$ is empty";
 
 	.RewardCount = getarraysize(.RewardItem);
 	if (.RewardCount != getarraysize(.RewardAmount))
@@ -159,6 +184,10 @@ OnPopup:
 lasagna,148,172,4	script	설문 조사원#need_survey	4_F_02,{
 	callfunc "F_NEED_Survey", 0;
 	end;
+
+OnInit:
+	setnpcnameen "Survey Taker";	// EN 클라이언트 표시 이름
+	end;
 }
 
 //------------------------------------------------------------
@@ -171,28 +200,29 @@ lasagna,148,172,4	script	설문 조사원#need_survey	4_F_02,{
 function	script	F_NEED_Survey	{
 	.@popup = getarg(0);
 	.@npc$ = "NEED_Survey";
-	.@hd$ = "[설문조사]";
+	.@hd$ = needtr("[설문조사]","[Survey]");
+	.@en = (getneedlang() == 1);
 
 	if (!getvariableofnpc(.Active, .@npc$)) {
 		if (.@popup)
 			return;
 		mes .@hd$;
-		mes "현재 진행 중인 설문이 없습니다.";
+		mes needtr("현재 진행 중인 설문이 없습니다.","There is no survey running right now.");
 		close;
 	}
 
 	.@sid = getvariableofnpc(.SurveyID, .@npc$);
 	.@minlv = getvariableofnpc(.MinLevel, .@npc$);
 	.@qn = getvariableofnpc(.QuestionCount, .@npc$);
-	.@title$ = getvariableofnpc(.SurveyTitle$, .@npc$);
+	.@title$ = (.@en) ? getvariableofnpc(.SurveyTitleEN$, .@npc$) : getvariableofnpc(.SurveyTitle$, .@npc$);
 	.@rn = getvariableofnpc(.RewardCount, .@npc$);
 
 	if (BaseLevel < .@minlv) {
 		if (.@popup)
 			return;
 		mes .@hd$;
-		mes "현재 진행 중인 설문은";
-		mes "^0055FFBase Lv." + .@minlv + " 이상^000000 캐릭터만 참여할 수 있습니다.";
+		mes needtr("현재 진행 중인 설문은","The current survey is open only to");
+		mes needtr("^0055FFBase Lv." + .@minlv + " 이상^000000 캐릭터만 참여할 수 있습니다.","characters of ^0055FFBase Lv." + .@minlv + " or higher^000000.");
 		close;
 	}
 
@@ -204,20 +234,20 @@ function	script	F_NEED_Survey	{
 		if (.@popup)
 			return;
 		mes .@hd$;
-		mes "지금은 설문 정보를 확인할 수 없습니다.";
-		mes "잠시 후 다시 찾아와 주세요.";
+		mes needtr("지금은 설문 정보를 확인할 수 없습니다.","Your survey status cannot be checked right now.");
+		mes needtr("잠시 후 다시 찾아와 주세요.","Please come back a little later.");
 		close;
 	}
 	if (.@st > 0) {
 		if (.@popup)
 			return;
 		mes .@hd$;
-		mes "이미 해당 설문에 참여하셨습니다.";
-		mes "설문에 참여해주셔서 감사합니다.";
+		mes needtr("이미 해당 설문에 참여하셨습니다.","You have already taken this survey.");
+		mes needtr("설문에 참여해주셔서 감사합니다.","Thank you for taking part.");
 		if (.@st == 2) {
 			mes " ";
-			mes "^777777현재 접속 IP 에서 이미 참여가 완료된 설문입니다.";
-			mes "설문은 계정·IP 당 1회만 참여할 수 있습니다.^000000";
+			mes needtr("^777777현재 접속 IP 에서 이미 참여가 완료된 설문입니다.","^777777This survey has already been completed from your current IP.");
+			mes needtr("설문은 계정·IP 당 1회만 참여할 수 있습니다.^000000","Each account and each IP can take the survey only once.^000000");
 		}
 		close;
 	}
@@ -228,8 +258,8 @@ function	script	F_NEED_Survey	{
 		if (.@popup)
 			return;
 		mes .@hd$;
-		mes "지금은 설문 정보를 확인할 수 없습니다.";
-		mes "잠시 후 다시 찾아와 주세요.";
+		mes needtr("지금은 설문 정보를 확인할 수 없습니다.","Your survey status cannot be checked right now.");
+		mes needtr("잠시 후 다시 찾아와 주세요.","Please come back a little later.");
 		close;
 	}
 	.@saved = 0;
@@ -246,35 +276,35 @@ function	script	F_NEED_Survey	{
 	mes .@hd$;
 	mes "^0055FF" + .@title$ + "^000000";
 	mes " ";
-	mes "문항 수 : " + .@qn + "개";
-	mes "각 문항마다 답을 고른 뒤, 그렇게 생각하신 이유를 직접 입력해 주세요.";
+	mes needtr("문항 수 : " + .@qn + "개","Questions : " + .@qn);
+	mes needtr("각 문항마다 답을 고른 뒤, 그렇게 생각하신 이유를 직접 입력해 주세요.","For each question, pick an answer and then type the reason for it.");
 	if (.@rn > 0) {
 		mes " ";
-		mes "모든 문항을 제출하시면 아래 보상을 드립니다.";
+		mes needtr("모든 문항을 제출하시면 아래 보상을 드립니다.","Submit every answer to receive:");
 		for (.@i = 0; .@i < .@rn; .@i++)
-			mes "- " + getitemname(getvariableofnpc(.RewardItem[.@i], .@npc$)) + " " + getvariableofnpc(.RewardAmount[.@i], .@npc$) + "개";
+			mes "- " + getitemname(getvariableofnpc(.RewardItem[.@i], .@npc$)) + needtr(" " + getvariableofnpc(.RewardAmount[.@i], .@npc$) + "개"," x " + getvariableofnpc(.RewardAmount[.@i], .@npc$));
 	}
 	if (.@saved > 0) {
 		mes " ";
-		mes "^FF7700이전에 답변하신 " + .@saved + " / " + .@qn + " 문항이 저장되어 있습니다.^000000";
+		mes needtr("^FF7700이전에 답변하신 " + .@saved + " / " + .@qn + " 문항이 저장되어 있습니다.^000000","^FF7700" + .@saved + " / " + .@qn + " answers from before are saved.^000000");
 	}
 	mes " ";
-	mes "현재 진행 중인 설문에 참여하시겠습니까?";
+	mes needtr("현재 진행 중인 설문에 참여하시겠습니까?","Would you like to take the survey?");
 
 	if (.@saved > 0)
-		.@m = select("이어서 참여하기:처음부터 다시 답변하기:다음에 참여하기");
+		.@m = select(needtr("이어서 참여하기:처음부터 다시 답변하기:다음에 참여하기","Continue:Start over:Maybe later"));
 	else
-		.@m = select("설문에 참여하기::다음에 참여하기");
+		.@m = select(needtr("설문에 참여하기::다음에 참여하기","Take the survey::Maybe later"));
 
 	if (.@m == 3) {
 		clear;
 		mes .@hd$;
 		if (.@popup)
-			mes "다음 접속 시 다시 안내해 드리겠습니다.";
+			mes needtr("다음 접속 시 다시 안내해 드리겠습니다.","We will ask you again the next time you log in.");
 		else
-			mes "언제든 다시 찾아와 주세요.";
+			mes needtr("언제든 다시 찾아와 주세요.","Come back any time.");
 		if (.@saved > 0)
-			mes "답변하신 내용은 저장되어 있습니다.";
+			mes needtr("답변하신 내용은 저장되어 있습니다.","Your answers so far are saved.");
 		close;
 	}
 	if (.@m == 2)
@@ -290,16 +320,16 @@ L_Questions:
 		if (.@r == 0) {
 			clear;
 			mes .@hd$;
-			mes "설문을 잠시 중단합니다.";
-			mes "지금까지 답변하신 내용은 저장되었습니다.";
-			mes "다음 접속 시 이어서 진행하실 수 있습니다.";
+			mes needtr("설문을 잠시 중단합니다.","The survey is paused.");
+			mes needtr("지금까지 답변하신 내용은 저장되었습니다.","Your answers so far have been saved.");
+			mes needtr("다음 접속 시 이어서 진행하실 수 있습니다.","You can continue the next time you log in.");
 			close;
 		}
 		if (.@r < 0) {
 			clear;
 			mes .@hd$;
-			mes "^FF0000답변을 저장하지 못했습니다.^000000";
-			mes "잠시 후 다시 시도해 주세요.";
+			mes needtr("^FF0000답변을 저장하지 못했습니다.^000000","^FF0000Your answer could not be saved.^000000");
+			mes needtr("잠시 후 다시 시도해 주세요.","Please try again a little later.");
 			close;
 		}
 		.@sel[.@q] = .@r;
@@ -308,17 +338,17 @@ L_Questions:
 	// 제출 확인
 	clear;
 	mes .@hd$;
-	mes "모든 문항에 답변하셨습니다.";
+	mes needtr("모든 문항에 답변하셨습니다.","You have answered every question.");
 	mes " ";
 	for (.@q = 1; .@q <= .@qn; .@q++) {
 		deletearray .@opt$;
-		explode(.@opt$, getvariableofnpc(.Choice$[.@q], .@npc$), ":");
+		explode(.@opt$, (.@en) ? getvariableofnpc(.ChoiceEN$[.@q], .@npc$) : getvariableofnpc(.Choice$[.@q], .@npc$), ":");
 		mes "Q" + .@q + ". ^0055FF" + .@opt$[.@sel[.@q] - 1] + "^000000";
 	}
 	mes " ";
-	mes "제출하시면 설문이 완료되며, 이후에는 답변을 수정할 수 없습니다.";
+	mes needtr("제출하시면 설문이 완료되며, 이후에는 답변을 수정할 수 없습니다.","Once you submit, the survey is complete and your answers can no longer be changed.");
 
-	.@m = select("설문 제출하기:처음부터 다시 답변하기:다음에 제출하기");
+	.@m = select(needtr("설문 제출하기:처음부터 다시 답변하기:다음에 제출하기","Submit:Start over:Submit later"));
 	if (.@m == 2) {
 		deletearray .@sel;
 		goto L_Questions;
@@ -326,8 +356,8 @@ L_Questions:
 	if (.@m == 3) {
 		clear;
 		mes .@hd$;
-		mes "답변하신 내용은 저장되어 있습니다.";
-		mes "다음 접속 시 바로 제출하실 수 있습니다.";
+		mes needtr("답변하신 내용은 저장되어 있습니다.","Your answers are saved.");
+		mes needtr("다음 접속 시 바로 제출하실 수 있습니다.","You can submit them the next time you log in.");
 		close;
 	}
 
@@ -340,38 +370,38 @@ L_Questions:
 	mes .@hd$;
 	switch (.@res) {
 	case 1:
-		mes "설문에 참여해주셔서 감사합니다.";
+		mes needtr("설문에 참여해주셔서 감사합니다.","Thank you for taking part.");
 		if (.@rn > 0) {
 			mes " ";
-			mes "참여 보상이 지급되었습니다.";
+			mes needtr("참여 보상이 지급되었습니다.","Your reward has been given:");
 			for (.@i = 0; .@i < .@rn; .@i++)
-				mes "- " + getitemname(getvariableofnpc(.RewardItem[.@i], .@npc$)) + " " + getvariableofnpc(.RewardAmount[.@i], .@npc$) + "개";
+				mes "- " + getitemname(getvariableofnpc(.RewardItem[.@i], .@npc$)) + needtr(" " + getvariableofnpc(.RewardAmount[.@i], .@npc$) + "개"," x " + getvariableofnpc(.RewardAmount[.@i], .@npc$));
 		}
 		break;
 	case 0:
-		mes "이미 해당 설문에 참여하셨습니다.";
-		mes "설문에 참여해주셔서 감사합니다.";
+		mes needtr("이미 해당 설문에 참여하셨습니다.","You have already taken this survey.");
+		mes needtr("설문에 참여해주셔서 감사합니다.","Thank you for taking part.");
 		break;
 	case -5:
-		mes "현재 접속 IP 에서 이미 참여가 완료된 설문입니다.";
-		mes "설문은 계정·IP 당 1회만 참여할 수 있습니다.";
+		mes needtr("현재 접속 IP 에서 이미 참여가 완료된 설문입니다.","This survey has already been completed from your current IP.");
+		mes needtr("설문은 계정·IP 당 1회만 참여할 수 있습니다.","Each account and each IP can take the survey only once.");
 		break;
 	case -2:
-		mes "^FF0000소지품이 가득 차서 보상을 받으실 수 없습니다.^000000";
-		mes "소지품을 정리한 뒤 다시 제출해 주세요.";
-		mes "답변은 저장되어 있어 바로 제출 단계로 이어집니다.";
+		mes needtr("^FF0000소지품이 가득 차서 보상을 받으실 수 없습니다.^000000","^FF0000Your inventory is too full to receive the reward.^000000");
+		mes needtr("소지품을 정리한 뒤 다시 제출해 주세요.","Please make room and submit again.");
+		mes needtr("답변은 저장되어 있어 바로 제출 단계로 이어집니다.","Your answers are saved, so you will go straight to submitting.");
 		break;
 	case -6:
-		mes "^FF0000일부 답변이 저장되지 않았습니다.^000000";
-		mes "설문을 다시 열어 남은 문항에 답변해 주세요.";
+		mes needtr("^FF0000일부 답변이 저장되지 않았습니다.^000000","^FF0000Some answers were not saved.^000000");
+		mes needtr("설문을 다시 열어 남은 문항에 답변해 주세요.","Please open the survey again and answer the remaining questions.");
 		break;
 	case -7:
-		mes "설문이 종료되었거나 새로운 설문으로 바뀌었습니다.";
-		mes "설문 조사원에게 다시 말을 걸어 주세요.";
+		mes needtr("설문이 종료되었거나 새로운 설문으로 바뀌었습니다.","The survey has ended or been replaced by a new one.");
+		mes needtr("설문 조사원에게 다시 말을 걸어 주세요.","Please talk to the Survey Taker again.");
 		break;
 	default:
-		mes "^FF0000설문을 제출하지 못했습니다.^000000";
-		mes "잠시 후 다시 시도해 주세요.";
+		mes needtr("^FF0000설문을 제출하지 못했습니다.^000000","^FF0000The survey could not be submitted.^000000");
+		mes needtr("잠시 후 다시 시도해 주세요.","Please try again a little later.");
 		break;
 	}
 	close;
@@ -392,48 +422,53 @@ S_Ask:
 	.@q = getarg(5);
 	.@qn = getarg(6);
 
-	.@qtext$ = getvariableofnpc(.Question$[.@q], .@npc$);
-	.@choices$ = getvariableofnpc(.Choice$[.@q], .@npc$);
+	// 화면에는 접속 언어의 문구를, DB 에는 언어와 상관없이 한국어 문구를 저장한다.
+	.@en = (getneedlang() == 1);
+	.@qkr$ = getvariableofnpc(.Question$[.@q], .@npc$);
+	.@qtext$ = (.@en) ? getvariableofnpc(.QuestionEN$[.@q], .@npc$) : .@qkr$;
+	.@choices$ = (.@en) ? getvariableofnpc(.ChoiceEN$[.@q], .@npc$) : getvariableofnpc(.Choice$[.@q], .@npc$);
 	.@cn = getvariableofnpc(.ChoiceCount[.@q], .@npc$);
 	.@rmin = getvariableofnpc(.ReasonMinLen, .@npc$);
 	.@rmax = getvariableofnpc(.ReasonMaxLen, .@npc$);
 	explode(.@opt$, .@choices$, ":");
+	explode(.@optkr$, getvariableofnpc(.Choice$[.@q], .@npc$), ":");
+	.@qhd$ = .@hd$ + needtr(" 문항 " + .@q + " / " + .@qn," Question " + .@q + " / " + .@qn);
 
 L_Pick:
 	clear;
-	mes .@hd$ + " 문항 " + .@q + " / " + .@qn;
+	mes .@qhd$;
 	mes "^0055FFQ" + .@q + ". " + .@qtext$ + "^000000";
-	.@pick = select(.@choices$ + ":설문 잠시 중단하기 (다음에 이어서)");
+	.@pick = select(.@choices$ + needtr(":설문 잠시 중단하기 (다음에 이어서)",":Pause the survey (continue later)"));
 	if (.@pick < 1 || .@pick > .@cn)
 		return 0;
 	.@reason$ = "";
 
 L_Reason:
 	clear;
-	mes .@hd$ + " 문항 " + .@q + " / " + .@qn;
-	mes "선택 : ^0055FF" + .@opt$[.@pick - 1] + "^000000";
+	mes .@qhd$;
+	mes needtr("선택 : ","Answer : ") + "^0055FF" + .@opt$[.@pick - 1] + "^000000";
 	mes " ";
 	if (.@reason$ == "") {
-		mes "[선택하신 이유를 입력해주세요.]";
+		mes needtr("[선택하신 이유를 입력해주세요.]","[Please type the reason for your answer.]");
 	}
 	else {
-		mes "지금까지 입력한 사유 :";
+		mes needtr("지금까지 입력한 사유 :","Reason so far :");
 		mes .@reason$;
 		mes " ";
-		mes "[이어서 쓸 내용을 입력해주세요.]";
+		mes needtr("[이어서 쓸 내용을 입력해주세요.]","[Please type the rest of your reason.]");
 	}
-	mes "^777777공백 제외 " + .@rmin + "자 이상, 전체 " + .@rmax + "자까지";
-	mes "한 번에 한글 약 35자까지 입력됩니다.^000000";
+	mes needtr("^777777공백 제외 " + .@rmin + "자 이상, 전체 " + .@rmax + "자까지","^777777At least " + .@rmin + " characters (not counting spaces), up to " + .@rmax + " in total.");
+	mes needtr("한 번에 한글 약 35자까지 입력됩니다.^000000","Each entry takes up to about 70 letters.^000000");
 	input .@in$;
 
 	.@in$ = callfunc("F_NEED_Survey_Clean$", .@in$);
 	.@len = callfunc("F_NEED_Survey_Len", .@reason$ + .@in$, 0);
 	if (.@len > .@rmax) {
 		clear;
-		mes .@hd$ + " 문항 " + .@q + " / " + .@qn;
-		mes "^FF0000사유는 최대 " + .@rmax + "자까지 입력할 수 있습니다.^000000";
-		mes "(입력하신 내용을 합치면 " + .@len + "자)";
-		mes "방금 입력한 내용은 반영되지 않았습니다.";
+		mes .@qhd$;
+		mes needtr("^FF0000사유는 최대 " + .@rmax + "자까지 입력할 수 있습니다.^000000","^FF0000The reason can be at most " + .@rmax + " characters.^000000");
+		mes needtr("(입력하신 내용을 합치면 " + .@len + "자)","(Together it would be " + .@len + " characters.)");
+		mes needtr("방금 입력한 내용은 반영되지 않았습니다.","What you just typed was not added.");
 		next;
 		goto L_Reason;
 	}
@@ -443,15 +478,15 @@ L_Confirm:
 	.@len = callfunc("F_NEED_Survey_Len", .@reason$, 0);
 	.@solid = callfunc("F_NEED_Survey_Len", .@reason$, 1);
 	clear;
-	mes .@hd$ + " 문항 " + .@q + " / " + .@qn;
-	mes "선택 : ^0055FF" + .@opt$[.@pick - 1] + "^000000";
-	mes "사유 : " + ((.@reason$ == "") ? "(없음)" : .@reason$);
-	mes "^777777(공백 제외 " + .@solid + "자 / 전체 " + .@len + "자, 최대 " + .@rmax + "자)^000000";
+	mes .@qhd$;
+	mes needtr("선택 : ","Answer : ") + "^0055FF" + .@opt$[.@pick - 1] + "^000000";
+	mes needtr("사유 : ","Reason : ") + ((.@reason$ == "") ? needtr("(없음)","(none)") : .@reason$);
+	mes needtr("^777777(공백 제외 " + .@solid + "자 / 전체 " + .@len + "자, 최대 " + .@rmax + "자)^000000","^777777(" + .@solid + " without spaces / " + .@len + " in total, max " + .@rmax + ")^000000");
 
 	if (.@solid < .@rmin) {
 		mes " ";
-		mes "^FF0000사유를 공백 제외 " + .@rmin + "자 이상 입력해 주세요.^000000";
-		.@c = select("이어서 쓰기:사유 다시 쓰기:선택지 다시 고르기");
+		mes needtr("^FF0000사유를 공백 제외 " + .@rmin + "자 이상 입력해 주세요.^000000","^FF0000Please type at least " + .@rmin + " characters, not counting spaces.^000000");
+		.@c = select(needtr("이어서 쓰기:사유 다시 쓰기:선택지 다시 고르기","Keep typing:Rewrite the reason:Pick another answer"));
 		if (.@c == 1)
 			goto L_Reason;
 		if (.@c == 2) {
@@ -461,7 +496,7 @@ L_Confirm:
 		goto L_Pick;
 	}
 
-	.@c = select(((.@q < .@qn) ? "이 답변으로 저장하고 다음 문항으로" : "이 답변으로 저장하고 제출 단계로") + ":" + ((.@len < .@rmax) ? "이어서 쓰기" : "") + ":사유 다시 쓰기:선택지 다시 고르기");
+	.@c = select(((.@q < .@qn) ? needtr("이 답변으로 저장하고 다음 문항으로","Save and go to the next question") : needtr("이 답변으로 저장하고 제출 단계로","Save and go to submit")) + ":" + ((.@len < .@rmax) ? needtr("이어서 쓰기","Keep typing") : "") + needtr(":사유 다시 쓰기:선택지 다시 고르기",":Rewrite the reason:Pick another answer"));
 	if (.@c == 2)
 		goto L_Reason;
 	if (.@c == 3) {
@@ -471,7 +506,7 @@ L_Confirm:
 	if (.@c == 4)
 		goto L_Pick;
 
-	if (!callfunc("F_NEED_Survey_SaveAnswer", .@sid, .@aid, .@ip$, .@q, .@qtext$, .@pick, .@opt$[.@pick - 1], .@reason$))
+	if (!callfunc("F_NEED_Survey_SaveAnswer", .@sid, .@aid, .@ip$, .@q, .@qkr$, .@pick, .@optkr$[.@pick - 1], .@reason$))
 		return -1;
 	return .@pick;
 }
