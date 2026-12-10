@@ -24690,7 +24690,9 @@ int32 need_laphine_synthesis_execute( map_session_data& sd, t_itemid box_id, con
 		if( requirement == nullptr ){
 			return LAPHINE_SYNTHESIS_ITEM;
 		}
-		if( distinct_types && !selected_types.insert( item->nameid ).second ){
+		if( distinct_types && ( !selected_types.insert( item->nameid ).second ||
+			( box_id == 23151 && ( duplicated[index] || entries[i].count > requirement->amount ) ) ) ){
+			clif_displaymessage( sd.fd, msg_txt( &sd, 1579 ) ); // Use a different material type in each slot.
 			return LAPHINE_SYNTHESIS_ITEM;
 		}
 
