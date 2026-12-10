@@ -474,6 +474,10 @@ int32 clif_send_lang( const void* buf, int32 len, const block_list* bl, enum sen
 	return clif_send( buf, len, bl, type );
 }
 
+static bool clif_hide_mob_loot( const map_session_data& sd, const flooritem_data& fitem ){
+	return sd.state.hide_mob_loot && fitem.mob_id != 0;
+}
+
 static int32 clif_send_sub(block_list *bl, va_list ap)
 {
 	block_list *src_bl;
@@ -498,6 +502,11 @@ static int32 clif_send_sub(block_list *bl, va_list ap)
 	len = va_arg(ap,int32);
 	nullpo_ret(src_bl = va_arg(ap,block_list*));
 	type = va_arg(ap,int32);
+
+	if( src_bl->type == BL_ITEM && WBUFW( buf, 0 ) == dropflooritemType &&
+		clif_hide_mob_loot( *sd, *static_cast<const flooritem_data*>( src_bl ) ) ){
+		return 0;
+	}
 
 	switch(type) {
 	case AREA_WOS:
@@ -5803,7 +5812,11 @@ void clif_changemapcell( int16 m, int16 x, int16 y, int16 type, send_target targ
 
 /// Notifies the client about an item on floor.
 /// 009d <id>.L <name id>.W <identified>.B <x>.W <y>.W <amount>.W <subX>.B <subY>.B (ZC_ITEM_ENTRY)
-void clif_getareachar_item( map_session_data& sd, flooritem_data& fitem ){
+static void clif_getareachar_item( map_session_data& sd, const flooritem_data& fitem ){
+	if( clif_hide_mob_loot( sd, fitem ) ){
+		return;
+	}
+
 	PACKET_ZC_ITEM_ENTRY p = {};
 
 	p.packetType = HEADER_ZC_ITEM_ENTRY;
@@ -5817,6 +5830,33 @@ void clif_getareachar_item( map_session_data& sd, flooritem_data& fitem ){
 	p.subY = fitem.suby;
 
 	clif_send( &p, sizeof( p ), &sd, SELF );
+}
+
+static int32 clif_refresh_mob_loot( block_list* bl, va_list ap ){
+	auto& sd = *va_arg( ap, map_session_data* );
+	const auto& fitem = *static_cast<const flooritem_data*>( bl );
+
+	if( fitem.mob_id == 0 ){
+		return 0;
+	}
+
+	if( sd.state.hide_mob_loot ){
+		clif_clearflooritem( fitem, &sd );
+	}else{
+		clif_getareachar_item( sd, fitem );
+	}
+
+	return 0;
+}
+
+void clif_set_mob_loot_hidden( map_session_data& sd, bool hidden ){
+	if( sd.state.hide_mob_loot == hidden ){
+		return;
+	}
+
+	sd.state.hide_mob_loot = hidden;
+	map_foreachinallarea( clif_refresh_mob_loot, sd.m, sd.x - AREA_SIZE, sd.y - AREA_SIZE,
+		sd.x + AREA_SIZE, sd.y + AREA_SIZE, BL_ITEM, &sd );
 }
 
 /// Notifes client about Graffiti

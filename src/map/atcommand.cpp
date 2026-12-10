@@ -11246,6 +11246,20 @@ ACMD_FUNC(showzeny)
 	return 0;
 }
 
+ACMD_FUNC(showloot)
+{
+	clif_set_mob_loot_hidden( *sd, false );
+	clif_displaymessage( fd, msg_txt( sd, 1577 ) );
+	return 0;
+}
+
+ACMD_FUNC(hideloot)
+{
+	clif_set_mob_loot_hidden( *sd, true );
+	clif_displaymessage( fd, msg_txt( sd, 1578 ) );
+	return 0;
+}
+
 ACMD_FUNC(showdelay)
 {
 	if (sd->state.showdelay) {
@@ -13832,6 +13846,8 @@ void atcommand_basecommands(void) {
 		ACMD_DEF(showexp),
 		ACMD_DEF(showzeny),
 		ACMD_DEF(showdelay),
+		ACMD_DEF(showloot),
+		ACMD_DEF(hideloot),
 		ACMD_DEF(autotrade),
 		ACMD_DEFR(wikicode, ATCMD_NOCONSOLE|ATCMD_NOSCRIPT|ATCMD_NOAUTOTRADE),
 		ACMD_DEF(changegm),

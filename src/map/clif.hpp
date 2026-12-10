@@ -900,6 +900,7 @@ void clif_authfail_fd(int32 fd, int32 type);
 void clif_charselectok(int32 id, uint8 ok);
 void clif_dropflooritem( const flooritem_data* fitem, bool canShowEffect);
 void clif_clearflooritem( const flooritem_data& fitem, const map_session_data* tsd = nullptr );
+void clif_set_mob_loot_hidden( map_session_data& sd, bool hidden );
 
 void clif_clearunit_single( uint32 GID, clr_type type, const map_session_data& tsd );
 void clif_clearunit_area( const block_list& bl, clr_type type );
