@@ -69,6 +69,8 @@ MYSTERIOUS_GROUP = "MYSTERIOUS_EGG"
 MYSTERIOUS_ITEM_ID = 12610          # 의문의 알 (getgroupitem(IG_MYSTERIOUS_EGG))
 # 운영자가 신규 알마다 지워 온 거래 제한 (NoDrop / NoSell 은 유지)
 TRADE_UNLOCK = ("NoTrade", "NoCart", "NoGuildStorage", "NoMail", "NoAuction")
+# 알 정책상 반드시 남아야 하는 제한. 원본에 Trade 블록이 없는 알(23195, 23205 등)은 새로 넣는다 (2026-12-10 QA EG-02)
+TRADE_KEEP = ("NoDrop", "NoSell")
 
 CR = b"\x0d"
 LF = b"\x0a"
@@ -292,6 +294,8 @@ def edit_usable(lf, egg):
         i += 1
     if removed:
         lf.note("%d %s: 거래 제한 해제 %s" % (egg["id"], egg["aegis"], ", ".join(removed)))
+    ensure_trade_keep(lf, egg, start, end)
+    start, end = find_item_block(lf, egg["id"])
     has_point = any(re.search(rb"getitem\s+%d\s*,\s*1\s*;" % LUCKY_POINT_ITEM, lf.lines[k])
                     for k in range(start, end))
     if not has_point:
@@ -301,6 +305,35 @@ def edit_usable(lf, egg):
                 lf.lines.insert(k + 1, lf.mk(ind + ascii_line("getitem %d,1;" % LUCKY_POINT_ITEM)))
                 lf.note("%d %s: getitem %d,1; 추가" % (egg["id"], egg["aegis"], LUCKY_POINT_ITEM))
                 break
+
+
+def ensure_trade_keep(lf, egg, start, end):
+    """Trade 블록에 TRADE_KEEP 이 모두 있게 한다. 블록이 없으면 Script 앞(없으면 블록 끝)에 만든다."""
+    trade = None
+    for k in range(start, end):
+        if indent_of(lf.lines[k]) == 4 and lf.lines[k].strip() == b"Trade:":
+            trade = k
+            break
+    if trade is None:
+        at = end
+        for k in range(start, end):
+            if indent_of(lf.lines[k]) == 4 and lf.lines[k].strip().startswith(b"Script:"):
+                at = k
+                break
+        lf.lines[at:at] = [lf.mk(b"    Trade:")] + [lf.mk(ascii_line("      %s: true" % f)) for f in TRADE_KEEP]
+        lf.note("%d %s: Trade 블록 추가 %s" % (egg["id"], egg["aegis"], ", ".join(TRADE_KEEP)))
+        return
+    present = set()
+    k = trade + 1
+    while k < end and (indent_of(lf.lines[k]) > 4 or not lf.lines[k].strip()):
+        m = re.match(rb"^(\w+):\s*true$", lf.lines[k].strip())
+        if m:
+            present.add(m.group(1).decode())
+        k += 1
+    missing = [f for f in TRADE_KEEP if f not in present]
+    if missing:
+        lf.lines[trade + 1:trade + 1] = [lf.mk(ascii_line("      %s: true" % f)) for f in missing]
+        lf.note("%d %s: 거래 제한 유지 항목 추가 %s" % (egg["id"], egg["aegis"], ", ".join(missing)))
 
 
 def edit_lucky(lf, rows, egg):
@@ -525,6 +558,9 @@ def verify_stage1(files, new, retire, originals=None):
         for flag in TRADE_UNLOCK:
             if re.search(rb"\n\s+" + flag.encode() + rb":\s*true", blk):
                 fails.append("%d %s 가 남아 있음" % (egg["id"], flag))
+        for flag in TRADE_KEEP:
+            if not re.search(rb"\n\s+" + flag.encode() + rb":\s*true", blk):
+                fails.append("%d %s 가 없음" % (egg["id"], flag))
         if len(re.findall(rb"getitem\s+%d\s*,\s*1\s*;" % LUCKY_POINT_ITEM, blk)) != 1:
             fails.append("%d getitem %d 가 정확히 1개가 아님" % (egg["id"], LUCKY_POINT_ITEM))
         if not re.search(rb"getgroupitem\(\s*IG_" + egg["group"].encode() + rb"\s*\)", blk, re.I):

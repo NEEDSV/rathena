@@ -220,6 +220,13 @@ S_Open:
 			close;
 		}
 	}
+	// The window does not open at 70 % weight or more (clif_enchantwindow_open): say so here,
+	// otherwise the dialog just closes with a red chat line only (2026-12-10 QA FD-10)
+	if (Weight * 100 / max(MaxWeight, 1) >= 70) {
+		mes needtr("[통합 인챈트]", "[Unified Enchant]");
+		mes needtr("소지 무게가 70% 이상이면 인챈트 창이 열리지 않습니다. 짐을 줄인 뒤 다시 시도해 주세요.", "The enchant window does not open at 70% weight or more. Lighten your load and try again.");
+		close;
+	}
 	close2;
 	item_enchant .@og;
 	end;
