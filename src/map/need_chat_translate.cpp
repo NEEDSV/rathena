@@ -106,6 +106,7 @@ static uint32 nct_relay_day_micro = 0;
 static uint32 nct_relay_total_micro = 0;
 static std::string nct_relay_msg;
 static std::string nct_token;
+static std::string nct_web_spool;	// map_athena.conf need_web_announcement_spool
 static uint32 nct_next_req_id = 1;
 static std::unordered_map<uint32, s_nct_pending> nct_pending;
 static std::unordered_map<uint32, s_nct_quota> nct_quota;
@@ -463,8 +464,11 @@ static void nct_finish_announcement( const s_nct_pending& p, const char* text, s
 
 static void nct_web_announcement( void ){
 	// One designated map-server may poll the private spool. The web portal has no spool access.
+	// Env NEED_WEB_ANNOUNCEMENT_SPOOL (test copies) overrides need_web_announcement_spool.
 	const char* spool = getenv("NEED_WEB_ANNOUNCEMENT_SPOOL");
-	if( spool == nullptr || *spool == '\0' || !chrif_isconnected() )
+	if( spool == nullptr )
+		spool = nct_web_spool.c_str();
+	if( *spool == '\0' || !chrif_isconnected() )
 		return;
 	std::error_code ec;
 	std::filesystem::directory_iterator it(spool, ec), end;
@@ -964,13 +968,19 @@ static void nct_request( s_nct_pending p, uint8 src, const char* body, size_t le
 	nct_stat(NCT_STAT_REQUESTS);
 }
 
+void need_ct_set_web_announcement_spool( const char* path ){
+	nct_web_spool = path != nullptr ? path : "";
+}
+
 void need_ct_gm_announcement( map_session_data& sd, const char* text ){
-	const char* enabled = getenv("NEED_GM_ANNOUNCEMENT_TRANSLATION");
+	// Env NEED_GM_ANNOUNCEMENT_TRANSLATION (test copies) overrides need_gm_announcement_translation.
+	const char* env = getenv("NEED_GM_ANNOUNCEMENT_TRANSLATION");
+	const bool enabled = env != nullptr ? strcmp(env, "1") == 0 : battle_config.need_gm_announcement_translation != 0;
 	const size_t len = strlen(text);
 	const int32 src = nct_detect_lang(text, len);
 	const int32 fd = nct_relay_fd;
 	const t_tick now = gettick();
-	if( enabled == nullptr || strcmp(enabled, "1") != 0 || other_mapserver_count > 0 ||
+	if( !enabled || other_mapserver_count > 0 ||
 		len > NCT_MAX_TEXT || src < 0 || !nct_service_on() || nct_token.empty() ||
 		fd < 0 || !session_isActive(fd) || session[fd]->wdata_size > 128 * 1024 ){
 		intif_broadcast(text, len + 1, BC_DEFAULT);

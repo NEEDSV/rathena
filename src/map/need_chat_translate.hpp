@@ -104,6 +104,8 @@ enum e_need_ct_stat : uint16 {
 
 // Used only after the existing @kami permission check.
 void need_ct_gm_announcement( map_session_data& sd, const char* text );
+// map_athena.conf need_web_announcement_spool (env NEED_WEB_ANNOUNCEMENT_SPOOL overrides).
+void need_ct_set_web_announcement_spool( const char* path );
 
 void do_init_need_chat_translate( void );
 void do_final_need_chat_translate( void );

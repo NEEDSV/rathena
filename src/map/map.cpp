@@ -4256,6 +4256,8 @@ int32 map_config_read(const char *cfgName)
 			safestrncpy(motd_txt, w2, sizeof(motd_txt));
 		else if (strcmpi(w1, "charhelp_txt") == 0)
 			safestrncpy(charhelp_txt, w2, sizeof(charhelp_txt));
+		else if (strcmpi(w1, "need_web_announcement_spool") == 0)
+			need_ct_set_web_announcement_spool(w2);
 		else if (strcmpi(w1, "channel_conf") == 0)
 			safestrncpy(channel_conf, w2, sizeof(channel_conf));
 		else if(strcmpi(w1,"db_path") == 0)

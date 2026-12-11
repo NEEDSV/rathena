@@ -8986,6 +8986,7 @@ static const struct _battle_data {
 	{ "need_chat_translate_global_per_min", &battle_config.need_chat_translate_global_per_min, 300,  0,      100000,         },
 	{ "need_chat_translate_color",          &battle_config.need_chat_translate_color,       0x7FD4FF, 0,    0xFFFFFF,       },
 	{ "need_chat_translate_alert_level",    &battle_config.need_chat_translate_alert_level, 99,     0,      99,             },
+	{ "need_gm_announcement_translation",   &battle_config.need_gm_announcement_translation, 0,     0,      1,              },
 	{ "need_enchant_keep_window",           &battle_config.need_enchant_keep_window,        0,      0,      10000,          },
 	{ "need_jf_pattern_min_count",          &battle_config.need_jf_pattern_min_count,       5,      0,      INT_MAX,        },
 	{ "need_jf_pattern_max_avg_interval",   &battle_config.need_jf_pattern_max_avg_interval, 15000, 0,      INT_MAX,        },
