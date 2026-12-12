@@ -20,6 +20,15 @@
 //=   상관없이 한국어 문구를 저장하므로 KR/EN 응답이 한 통계로 합쳐진다.
 //=   EN 선택지는 KR 선택지와 개수·순서가 같아야 한다 (다르면 설문이 켜지지 않음).
 //=
+//= 문항 종류 (.Type)
+//=   1 = 보기 선택 + 사유 입력(필수)   2 = 보기 선택만
+//=   3 = 서술형 (선택 입력, "해당 없음"으로 넘어갈 수 있음)
+//=
+//= 분기 (.Cond$)
+//=   "" 이면 항상 묻는다. "문항번호:보기번호,보기번호" 이면 그 문항에서
+//=   해당 보기를 고른 사람에게만 묻는다. "&" 로 이으면 모두 만족해야 한다.
+//=   자기보다 앞 번호의 선택형 문항만 참조할 수 있다.
+//=
 //= 참여 조건
 //=   Base Level >= .MinLevel 이고, 현재 .SurveyID 에 대해
 //=   같은 계정의 완료 기록도, 현재 접속 IP 의 완료 기록도 없을 것.
@@ -37,33 +46,124 @@ OnInit:
 	//--------------------------------------------------------
 	// [운영 설정] 설문을 바꿀 때는 이 구역만 수정한다.
 	//--------------------------------------------------------
-	.SurveyEnabled = 0;			// 1 = 진행 / 0 = 중지 (중지 시 로그인 때 DB 조회도 하지 않음)
-	.SurveyID = 2;				// 바꾸면 새로운 설문 (과거 참여자도 다시 참여 가능)
-	.SurveyTitle$   = "WOE(공성전) 오픈 수요 조사";
-	.SurveyTitleEN$ = "WoE (GvG) Interest Survey";
+	.SurveyEnabled = 1;			// 1 = 진행 / 0 = 중지 (중지 시 로그인 때 DB 조회도 하지 않음)
+	.SurveyID = 3;				// 바꾸면 새로운 설문 (과거 참여자도 다시 참여 가능)
+	.SurveyTitle$   = "공성전(WOE) 및 PvP 콘텐츠 의견 조사";
+	.SurveyTitleEN$ = "WoE and PvP Content Survey";
 
 	.MinLevel = 175;			// 이 Base Level 이상만 참여
 	.PopupDelay = 1500;			// 로그인 후 설문창을 띄우기까지 대기 시간 (ms)
 
-	.ReasonMinLen = 5;			// 사유 최소 글자 수 (공백 제외, 한글·영문·숫자 모두 1자)
-	.ReasonMaxLen = 150;		// 사유 최대 글자 수 (최대 255)
+	.ReasonMinLen = 5;			// 사유(종류 1) 최소 글자 수 (공백 제외, 한글·영문·숫자 모두 1자)
+	.TextMinLen = 2;			// 서술형(종류 3) 최소 글자 수
+	.ReasonMaxLen = 150;		// 사유·서술 최대 글자 수 (최대 255)
 
 	// 완료 보상 - 아이템 ID 와 수량을 같은 순서로 적는다. 보상이 없으면 두 줄 모두 비운다.
 	setarray .RewardItem[0],   399990;
 	setarray .RewardAmount[0], 1;
 
-	// 문항 - .Question$[번호] = 질문, .Choice$[번호] = 선택지 (':' 로 구분, 2~10개)
-	//        번호는 1 부터 빠짐없이 이어서 쓴다. 문항 수 제한은 없다.
+	// 문항 - .Type = 종류, .Question$[번호] = 질문, .Choice$[번호] = 선택지 (':' 로 구분, 2~10개)
+	//        .Cond$ = 분기 조건. 번호는 1 부터 빠짐없이 이어서 쓴다. 서술형은 .Choice$ 를 쓰지 않는다.
 	//        .QuestionEN$ / .ChoiceEN$ 는 같은 번호의 영문 표시용 (선택지 개수·순서 동일).
-	.Question$[1]   = "WOE(공성전)가 열린다면 참여하실 의향이 있으신가요?";
-	.Choice$[1]     = "참여하겠다:참여하지 않겠다:잘 모르겠다";
-	.QuestionEN$[1] = "If WoE (GvG) opens, would you take part in it?";
-	.ChoiceEN$[1]   = "Yes, I will join:No, I will not join:Not sure yet";
 
-	.Question$[2]   = "WOE(공성전)가 열린다면 어떤 방식을 원하시나요?";
-	.Choice$[2]     = "WoE 1 (FE, 기존 공성전):WoE 2 (SE, 신 공성전):상관없음";
-	.QuestionEN$[2] = "If WoE (GvG) opens, which type would you like?";
-	.ChoiceEN$[2]   = "WoE 1 (FE):WoE 2 (SE):No preference";
+	deletearray .Choice$;
+	deletearray .ChoiceEN$;
+
+	// --- 공통 ---
+	.Type[1] = 2;
+	.Question$[1]   = "주로 어느 국가에서 접속하시나요?";
+	.Choice$[1]     = "한국:인도네시아:필리핀:말레이시아 / 싱가포르:태국 / 베트남:중국 / 대만 / 홍콩:북미:남미:유럽:기타";
+	.QuestionEN$[1] = "Which country do you usually play from?";
+	.ChoiceEN$[1]   = "Korea:Indonesia:Philippines:Malaysia / Singapore:Thailand / Vietnam:China / Taiwan / Hong Kong:North America:South America:Europe:Other";
+
+	// --- 공성전 (2번에서 "참여하겠다" 를 고르면 3~7번) ---
+	.Type[2] = 1;
+	.Question$[2]   = "WOE(공성전)가 열린다면 참여하실 의향이 있으신가요?";
+	.Choice$[2]     = "참여하겠다:참여하지 않겠다:잘 모르겠다";
+	.QuestionEN$[2] = "If WoE (GvG) opens, would you take part in it?";
+	.ChoiceEN$[2]   = "Yes, I will join:No, I will not join:Not sure yet";
+
+	.Type[3] = 1;
+	.Cond$[3] = "2:1";
+	.Question$[3]   = "어떤 방식의 공성전을 원하시나요?";
+	.Choice$[3]     = "WoE 1 (FE, 기존 공성전):WoE 2 (SE, 신 공성전):상관없음";
+	.QuestionEN$[3] = "Which type of WoE would you like?";
+	.ChoiceEN$[3]   = "WoE 1 (FE):WoE 2 (SE):No preference";
+
+	.Type[4] = 2;
+	.Cond$[4] = "2:1";
+	.Question$[4]   = "원하시는 공성 요일은 언제인가요? (거주 국가 현지 기준)";
+	.Choice$[4]     = "평일 (월~목):금요일:토요일:일요일:상관없음";
+	.QuestionEN$[4] = "Which day would you like WoE to be on? (your local time)";
+	.ChoiceEN$[4]   = "Weekdays (Mon-Thu):Friday:Saturday:Sunday:Any day";
+
+	.Type[5] = 2;
+	.Cond$[5] = "2:1";
+	.Question$[5]   = "원하시는 공성 시간대는 언제인가요? (거주 국가 현지 시간)";
+	.Choice$[5]     = "오전 (06~12시):오후 (12~18시):저녁 (18~21시):밤 (21~24시):새벽 (00~06시):상관없음";
+	.QuestionEN$[5] = "Which time of day would you like? (your local time)";
+	.ChoiceEN$[5]   = "Morning (06-12):Afternoon (12-18):Evening (18-21):Night (21-24):Late night (00-06):Any time";
+
+	.Type[6] = 2;
+	.Cond$[6] = "2:1";
+	.Question$[6]   = "공성전 시작 시점은 언제가 좋을까요?";
+	.Choice$[6]     = "1주 후:2주 후:3주 후:4주 후 이상:상관없음";
+	.QuestionEN$[6] = "When should WoE start?";
+	.ChoiceEN$[6]   = "In 1 week:In 2 weeks:In 3 weeks:In 4 weeks or later:Any time";
+
+	.Type[7] = 3;
+	.Cond$[7] = "2:1";
+	.Question$[7]   = "공성 참여에 어려운 점이 있다면 적어 주세요. (예: 장비 부족, 길드 없음)";
+	.QuestionEN$[7] = "Is anything making it hard to join WoE? (e.g. lack of gear, no guild)";
+
+	// --- 전장 (8번에서 "관심 있다" 를 고르면 9~14번) ---
+	.Type[8] = 2;
+	.Question$[8]   = "전장(Battleground)에 관심이 있으신가요?";
+	.Choice$[8]     = "관심 있다:관심 없다";
+	.QuestionEN$[8] = "Are you interested in Battlegrounds?";
+	.ChoiceEN$[8]   = "Yes:No";
+
+	.Type[9] = 2;
+	.Cond$[9] = "8:1";
+	.Question$[9]   = "전장에는 얼마나 자주 참여하고 계신가요?";
+	.Choice$[9]     = "거의 매일:주 2~3회:주 1회 정도:가끔:거의 하지 않는다";
+	.QuestionEN$[9] = "How often do you play Battlegrounds?";
+	.ChoiceEN$[9]   = "Almost every day:2-3 times a week:About once a week:Now and then:Hardly ever";
+
+	.Type[10] = 2;
+	.Cond$[10] = "8:1";
+	.Question$[10]   = "전장 보상은 적절하다고 생각하시나요?";
+	.Choice$[10]     = "적절하다:부족하다:과하다:잘 모르겠다";
+	.QuestionEN$[10] = "Do you think the Battleground rewards are fair?";
+	.ChoiceEN$[10]   = "Fair:Too low:Too high:Not sure";
+
+	.Type[11] = 3;
+	.Cond$[11] = "8:1";
+	.Question$[11]   = "전장 참여에 어려운 점이 있다면 적어 주세요. (예: 장비 부족, 인원 부족)";
+	.QuestionEN$[11] = "Is anything making it hard to join Battlegrounds? (e.g. lack of gear, not enough players)";
+
+	.Type[12] = 3;
+	.Cond$[12] = "8:1";
+	.Question$[12]   = "전장에서 변경되었으면 하는 점이 있다면 적어 주세요.";
+	.QuestionEN$[12] = "What would you like to see changed in Battlegrounds?";
+
+	.Type[13] = 2;
+	.Cond$[13] = "8:1";
+	.Question$[13]   = "2v2, 3v3 전장을 해 보신 적이 있나요? 있다면 어땠나요?";
+	.Choice$[13]     = "해 봤고 재미있었다:해 봤고 보통이었다:해 봤고 아쉬웠다:해 본 적 없다";
+	.QuestionEN$[13] = "Have you played the 2v2 or 3v3 Battlegrounds? How was it?";
+	.ChoiceEN$[13]   = "Played, it was fun:Played, it was okay:Played, it was disappointing:Never played";
+
+	.Type[14] = 3;
+	.Cond$[14] = "13:1,2,3";
+	.Question$[14]   = "2v2, 3v3 전장의 좋았던 점이나 아쉬웠던 점을 적어 주세요.";
+	.QuestionEN$[14] = "What did you like or dislike about the 2v2 / 3v3 Battlegrounds?";
+
+	// --- PvP 콘텐츠에 관심이 없는 경우 (공성 참여 의사 없음 + 전장 관심 없음) ---
+	.Type[15] = 3;
+	.Cond$[15] = "2:2,3&8:2";
+	.Question$[15]   = "PvP 대신 어떤 콘텐츠가 있으면 좋겠는지 적어 주세요.";
+	.QuestionEN$[15] = "Instead of PvP, what kind of content would you like to have?";
 
 	//--------------------------------------------------------
 	// 설정 검증 (수정 불필요)
@@ -75,6 +175,16 @@ OnInit:
 
 	while (.Question$[.QuestionCount + 1] != "")
 		.QuestionCount++;
+
+	// 서술형은 DB·통계용 선택지를 자동으로 채운다.
+	for (.@q = 1; .@q <= .QuestionCount; .@q++) {
+		if (.Type[.@q] != 3)
+			continue;
+		if (.Choice$[.@q] != "" || .ChoiceEN$[.@q] != "")
+			callsub L_Err,"Q" + .@q + " is a text question and must not have choices";
+		.Choice$[.@q] = "작성함:해당 없음";
+		.ChoiceEN$[.@q] = "Written:Nothing to add";
+	}
 
 	if (.QuestionCount < 1)
 		callsub L_Err,"no question (.Question$[1] is empty)";
@@ -88,6 +198,28 @@ OnInit:
 		explode(.@opt$, .Choice$[.@q], ":");
 		.@n = getarraysize(.@opt$);
 		.ChoiceCount[.@q] = .@n;
+
+		if (.Type[.@q] < 1 || .Type[.@q] > 3)
+			callsub L_Err,"Q" + .@q + " .Type must be 1~3";
+
+		// 분기 조건 : 앞 번호의 선택형 문항과 존재하는 보기 번호만 허용
+		deletearray .@and$;
+		explode(.@and$, .Cond$[.@q], "&");
+		for (.@i = 0; .Cond$[.@q] != "" && .@i < getarraysize(.@and$); .@i++) {
+			deletearray .@part$;
+			deletearray .@val$;
+			explode(.@part$, .@and$[.@i], ":");
+			explode(.@val$, .@part$[1], ",");
+			.@ref = atoi(.@part$[0]);
+			if (getarraysize(.@part$) != 2 || .@ref < 1 || .@ref >= .@q || .Type[.@ref] == 3) {
+				callsub L_Err,"Q" + .@q + " .Cond$ must point to an earlier choice question";
+				continue;
+			}
+			for (.@j = 0; .@j < getarraysize(.@val$); .@j++) {
+				if (atoi(.@val$[.@j]) < 1 || atoi(.@val$[.@j]) > .ChoiceCount[.@ref])
+					callsub L_Err,"Q" + .@q + " .Cond$ has a choice number that Q" + .@ref + " does not have";
+			}
+		}
 
 		if (.Choice$[.@q] == "" || countstr(.Choice$[.@q], ":") + 1 != .@n)
 			callsub L_Err,"Q" + .@q + " has an empty choice";
@@ -113,6 +245,8 @@ OnInit:
 				callsub L_Err,"Q" + .@q + " EN choice " + (.@i + 1) + " is empty or longer than 100";
 		}
 	}
+	if (getarraysize(.Type) > .QuestionCount + 1 || getarraysize(.Cond$) > .QuestionCount + 1)
+		callsub L_Err,".Type / .Cond$ has more entries than .Question$";
 	if (getarraysize(.QuestionEN$) > .QuestionCount + 1 || getarraysize(.ChoiceEN$) > .QuestionCount + 1)
 		callsub L_Err,".QuestionEN$ / .ChoiceEN$ has more entries than .Question$";
 	if (.SurveyTitleEN$ == "")
@@ -136,6 +270,8 @@ OnInit:
 		callsub L_Err,".PopupDelay must be 100~60000";
 	if (.ReasonMinLen < 1 || .ReasonMaxLen > 255 || .ReasonMinLen > .ReasonMaxLen)
 		callsub L_Err,"reason length must be 1 <= min <= max <= 255";
+	if (.TextMinLen < 1 || .TextMinLen > .ReasonMaxLen)
+		callsub L_Err,".TextMinLen must be 1 ~ .ReasonMaxLen";
 
 	// 켜져 있을 때만 테이블을 확인한다. (OFF 상태에서는 DB 를 건드리지 않는다)
 	.@done = 0;
@@ -276,8 +412,8 @@ function	script	F_NEED_Survey	{
 	mes .@hd$;
 	mes "^0055FF" + .@title$ + "^000000";
 	mes " ";
-	mes needtr("문항 수 : " + .@qn + "개","Questions : " + .@qn);
-	mes needtr("각 문항마다 답을 고른 뒤, 그렇게 생각하신 이유를 직접 입력해 주세요.","For each question, pick an answer and then type the reason for it.");
+	mes needtr("문항 수는 답변에 따라 달라집니다.","The number of questions depends on your answers.");
+	mes needtr("보기를 고르고, 일부 문항은 의견을 직접 입력해 주세요.","Pick an answer for each question. Some also ask you to type your opinion.");
 	if (.@rn > 0) {
 		mes " ";
 		mes needtr("모든 문항을 제출하시면 아래 보상을 드립니다.","Submit every answer to receive:");
@@ -286,7 +422,7 @@ function	script	F_NEED_Survey	{
 	}
 	if (.@saved > 0) {
 		mes " ";
-		mes needtr("^FF7700이전에 답변하신 " + .@saved + " / " + .@qn + " 문항이 저장되어 있습니다.^000000","^FF7700" + .@saved + " / " + .@qn + " answers from before are saved.^000000");
+		mes needtr("^FF7700이전에 답변하신 " + .@saved + "개 문항이 저장되어 있습니다.^000000","^FF7700" + .@saved + " answers from before are saved.^000000");
 	}
 	mes " ";
 	mes needtr("현재 진행 중인 설문에 참여하시겠습니까?","Would you like to take the survey?");
@@ -311,11 +447,17 @@ function	script	F_NEED_Survey	{
 		deletearray .@sel;
 
 L_Questions:
+	.@no = 0;
 	for (.@q = 1; .@q <= .@qn; .@q++) {
+		if (!callfunc("F_NEED_Survey_Visible", .@q, .@sel)) {
+			.@sel[.@q] = 0;		// 분기에서 벗어난 문항의 이전 답변은 쓰지 않는다
+			continue;
+		}
+		.@no++;
 		if (.@sel[.@q])
 			continue;
 
-		.@r = callsub(S_Ask, .@npc$, .@hd$, .@sid, .@aid, .@ip$, .@q, .@qn);
+		.@r = callsub(S_Ask, .@npc$, .@hd$, .@sid, .@aid, .@ip$, .@q, .@no);
 
 		if (.@r == 0) {
 			clear;
@@ -340,10 +482,14 @@ L_Questions:
 	mes .@hd$;
 	mes needtr("모든 문항에 답변하셨습니다.","You have answered every question.");
 	mes " ";
+	.@no = 0;
 	for (.@q = 1; .@q <= .@qn; .@q++) {
+		if (!.@sel[.@q])
+			continue;
+		.@no++;
 		deletearray .@opt$;
 		explode(.@opt$, (.@en) ? getvariableofnpc(.ChoiceEN$[.@q], .@npc$) : getvariableofnpc(.Choice$[.@q], .@npc$), ":");
-		mes "Q" + .@q + ". ^0055FF" + .@opt$[.@sel[.@q] - 1] + "^000000";
+		mes "Q" + .@no + ". ^0055FF" + .@opt$[.@sel[.@q] - 1] + "^000000";
 	}
 	mes " ";
 	mes needtr("제출하시면 설문이 완료되며, 이후에는 답변을 수정할 수 없습니다.","Once you submit, the survey is complete and your answers can no longer be changed.");
@@ -407,11 +553,12 @@ L_Questions:
 	close;
 
 //------------------------------------------------------------
-// 문항 하나 진행 : 선택지 선택 -> 사유 입력 -> 확인 -> 저장
-// 반환 : 선택 번호(1~) / 0 = 설문 중단 / -1 = 저장 실패
+// 문항 하나 진행 : (보기 선택) -> (사유·서술 입력 -> 확인) -> 저장
+// 반환 : 보기 번호(1~) / 0 = 설문 중단 / -1 = 저장 실패
+//        서술형은 1 = 작성함 / 2 = 해당 없음
 //
-// 서버의 NPC 입력 버퍼가 70바이트(한글 약 35자)라서 한 번에 받을 수 있는
-// 길이가 짧다. 그래서 "이어서 쓰기" 로 여러 번 나누어 입력받아 붙인다.
+// 공식 클라 입력 버퍼가 70바이트(한글 약 35자)라 한 번에 받을 수 있는
+// 길이가 짧다. 그래서 "이어서 쓰기" 로 여러 번 나눠서 입력받아 붙인다.
 //------------------------------------------------------------
 S_Ask:
 	.@npc$ = getarg(0);
@@ -420,7 +567,7 @@ S_Ask:
 	.@aid = getarg(3);
 	.@ip$ = getarg(4);
 	.@q = getarg(5);
-	.@qn = getarg(6);
+	.@no = getarg(6);
 
 	// 화면에는 접속 언어의 문구를, DB 에는 언어와 상관없이 한국어 문구를 저장한다.
 	.@en = (getneedlang() == 1);
@@ -428,34 +575,55 @@ S_Ask:
 	.@qtext$ = (.@en) ? getvariableofnpc(.QuestionEN$[.@q], .@npc$) : .@qkr$;
 	.@choices$ = (.@en) ? getvariableofnpc(.ChoiceEN$[.@q], .@npc$) : getvariableofnpc(.Choice$[.@q], .@npc$);
 	.@cn = getvariableofnpc(.ChoiceCount[.@q], .@npc$);
+	.@type = getvariableofnpc(.Type[.@q], .@npc$);
 	.@rmin = getvariableofnpc(.ReasonMinLen, .@npc$);
+	if (.@type == 3)
+		.@rmin = getvariableofnpc(.TextMinLen, .@npc$);
 	.@rmax = getvariableofnpc(.ReasonMaxLen, .@npc$);
 	explode(.@opt$, .@choices$, ":");
 	explode(.@optkr$, getvariableofnpc(.Choice$[.@q], .@npc$), ":");
-	.@qhd$ = .@hd$ + needtr(" 문항 " + .@q + " / " + .@qn," Question " + .@q + " / " + .@qn);
+	.@qhd$ = .@hd$ + needtr(" 문항 " + .@no," Question " + .@no);
 
 L_Pick:
 	clear;
 	mes .@qhd$;
-	mes "^0055FFQ" + .@q + ". " + .@qtext$ + "^000000";
-	.@pick = select(.@choices$ + needtr(":설문 잠시 중단하기 (다음에 이어서)",":Pause the survey (continue later)"));
-	if (.@pick < 1 || .@pick > .@cn)
-		return 0;
+	mes "^0055FFQ" + .@no + ". " + .@qtext$ + "^000000";
 	.@reason$ = "";
+	if (.@type == 3) {
+		.@pick = select(needtr("의견 입력하기:해당 없음 (넘어가기):설문 잠시 중단하기 (나중에 이어서)","Type my answer:Nothing to add (skip):Pause the survey (continue later)"));
+		if (.@pick == 3)
+			return 0;
+		if (.@pick == 2)
+			goto L_Save;
+		.@pick = 1;
+	}
+	else {
+		.@pick = select(.@choices$ + needtr(":설문 잠시 중단하기 (나중에 이어서)",":Pause the survey (continue later)"));
+		if (.@pick < 1 || .@pick > .@cn)
+			return 0;
+		if (.@type == 2)
+			goto L_Save;
+	}
 
 L_Reason:
 	clear;
 	mes .@qhd$;
-	mes needtr("선택 : ","Answer : ") + "^0055FF" + .@opt$[.@pick - 1] + "^000000";
+	if (.@type == 3)
+		mes "^0055FF" + .@qtext$ + "^000000";
+	else
+		mes needtr("선택 : ","Answer : ") + "^0055FF" + .@opt$[.@pick - 1] + "^000000";
 	mes " ";
 	if (.@reason$ == "") {
-		mes needtr("[선택하신 이유를 입력해주세요.]","[Please type the reason for your answer.]");
+		if (.@type == 3)
+			mes needtr("[의견을 입력해 주세요.]","[Please type your answer.]");
+		else
+			mes needtr("[선택하신 이유를 입력해 주세요.]","[Please type the reason for your answer.]");
 	}
 	else {
-		mes needtr("지금까지 입력한 사유 :","Reason so far :");
+		mes needtr("지금까지 입력한 내용 :","So far :");
 		mes .@reason$;
 		mes " ";
-		mes needtr("[이어서 쓸 내용을 입력해주세요.]","[Please type the rest of your reason.]");
+		mes needtr("[이어서 쓸 내용을 입력해 주세요.]","[Please type the rest.]");
 	}
 	mes needtr("^777777공백 제외 " + .@rmin + "자 이상, 전체 " + .@rmax + "자까지","^777777At least " + .@rmin + " characters (not counting spaces), up to " + .@rmax + " in total.");
 	mes needtr("한 번에 한글 약 35자까지 입력됩니다.^000000","Each entry takes up to about 70 letters.^000000");
@@ -466,7 +634,7 @@ L_Reason:
 	if (.@len > .@rmax) {
 		clear;
 		mes .@qhd$;
-		mes needtr("^FF0000사유는 최대 " + .@rmax + "자까지 입력할 수 있습니다.^000000","^FF0000The reason can be at most " + .@rmax + " characters.^000000");
+		mes needtr("^FF0000최대 " + .@rmax + "자까지 입력할 수 있습니다.^000000","^FF0000You can type at most " + .@rmax + " characters.^000000");
 		mes needtr("(입력하신 내용을 합치면 " + .@len + "자)","(Together it would be " + .@len + " characters.)");
 		mes needtr("방금 입력한 내용은 반영되지 않았습니다.","What you just typed was not added.");
 		next;
@@ -479,14 +647,15 @@ L_Confirm:
 	.@solid = callfunc("F_NEED_Survey_Len", .@reason$, 1);
 	clear;
 	mes .@qhd$;
-	mes needtr("선택 : ","Answer : ") + "^0055FF" + .@opt$[.@pick - 1] + "^000000";
-	mes needtr("사유 : ","Reason : ") + ((.@reason$ == "") ? needtr("(없음)","(none)") : .@reason$);
+	if (.@type != 3)
+		mes needtr("선택 : ","Answer : ") + "^0055FF" + .@opt$[.@pick - 1] + "^000000";
+	mes needtr("내용 : ","Text : ") + ((.@reason$ == "") ? needtr("(없음)","(none)") : .@reason$);
 	mes needtr("^777777(공백 제외 " + .@solid + "자 / 전체 " + .@len + "자, 최대 " + .@rmax + "자)^000000","^777777(" + .@solid + " without spaces / " + .@len + " in total, max " + .@rmax + ")^000000");
 
 	if (.@solid < .@rmin) {
 		mes " ";
-		mes needtr("^FF0000사유를 공백 제외 " + .@rmin + "자 이상 입력해 주세요.^000000","^FF0000Please type at least " + .@rmin + " characters, not counting spaces.^000000");
-		.@c = select(needtr("이어서 쓰기:사유 다시 쓰기:선택지 다시 고르기","Keep typing:Rewrite the reason:Pick another answer"));
+		mes needtr("^FF0000공백 제외 " + .@rmin + "자 이상 입력해 주세요.^000000","^FF0000Please type at least " + .@rmin + " characters, not counting spaces.^000000");
+		.@c = select(needtr("이어서 쓰기:처음부터 다시 쓰기:이전 선택으로","Keep typing:Rewrite:Go back"));
 		if (.@c == 1)
 			goto L_Reason;
 		if (.@c == 2) {
@@ -496,7 +665,7 @@ L_Confirm:
 		goto L_Pick;
 	}
 
-	.@c = select(((.@q < .@qn) ? needtr("이 답변으로 저장하고 다음 문항으로","Save and go to the next question") : needtr("이 답변으로 저장하고 제출 단계로","Save and go to submit")) + ":" + ((.@len < .@rmax) ? needtr("이어서 쓰기","Keep typing") : "") + needtr(":사유 다시 쓰기:선택지 다시 고르기",":Rewrite the reason:Pick another answer"));
+	.@c = select(needtr("저장하고 계속","Save and continue") + ":" + ((.@len < .@rmax) ? needtr("이어서 쓰기","Keep typing") : "") + needtr(":처음부터 다시 쓰기:이전 선택으로",":Rewrite:Go back"));
 	if (.@c == 2)
 		goto L_Reason;
 	if (.@c == 3) {
@@ -506,9 +675,38 @@ L_Confirm:
 	if (.@c == 4)
 		goto L_Pick;
 
+L_Save:
 	if (!callfunc("F_NEED_Survey_SaveAnswer", .@sid, .@aid, .@ip$, .@q, .@qkr$, .@pick, .@optkr$[.@pick - 1], .@reason$))
 		return -1;
 	return .@pick;
+}
+
+//------------------------------------------------------------
+// 분기 조건 확인
+// getarg(0) 문항 번호 / getarg(1) 지금까지의 답변 배열
+// 반환 : 1 = 물어볼 문항 / 0 = 건너뛸 문항
+//------------------------------------------------------------
+function	script	F_NEED_Survey_Visible	{
+	.@cond$ = getvariableofnpc(.Cond$[getarg(0)], "NEED_Survey");
+	if (.@cond$ == "")
+		return 1;
+
+	explode(.@and$, .@cond$, "&");
+	for (.@i = 0; .@i < getarraysize(.@and$); .@i++) {
+		deletearray .@part$;
+		deletearray .@val$;
+		explode(.@part$, .@and$[.@i], ":");
+		explode(.@val$, .@part$[1], ",");
+		.@picked = getelementofarray(getarg(1), atoi(.@part$[0]));
+		.@hit = 0;
+		for (.@j = 0; .@j < getarraysize(.@val$); .@j++) {
+			if (atoi(.@val$[.@j]) == .@picked)
+				.@hit = 1;
+		}
+		if (!.@hit)
+			return 0;
+	}
+	return 1;
 }
 
 //------------------------------------------------------------
@@ -590,17 +788,27 @@ function	script	F_NEED_Survey_Commit	{
 	if (.@st == 2)
 		return -5;
 
-	// 모든 문항이 올바른 선택 번호로 저장되어 있는지 확인
+	// 분기상 물어본 모든 문항이 올바른 선택 번호로 저장되어 있는지 확인
 	.@rows = query_sql("SELECT `question_id`,`selected_answer` FROM `need_survey_answer` WHERE `survey_id`=" + .@sid + " AND `account_id`=" + .@aid + " AND `question_id` BETWEEN 1 AND " + .@qn, .@lq, .@la);
 	if (.@rows < 0)
 		return -4;
-	.@ok = 0;
 	for (.@i = 0; .@i < .@rows; .@i++) {
 		if (.@la[.@i] >= 1 && .@la[.@i] <= getvariableofnpc(.ChoiceCount[.@lq[.@i]], .@npc$))
-			.@ok++;
+			.@sel[.@lq[.@i]] = .@la[.@i];
 	}
-	if (.@ok != .@qn)
-		return -6;
+	.@hidden$ = "";
+	for (.@q = 1; .@q <= .@qn; .@q++) {
+		if (!callfunc("F_NEED_Survey_Visible", .@q, .@sel)) {
+			.@sel[.@q] = 0;
+			.@hidden$ = .@hidden$ + "," + .@q;
+			continue;
+		}
+		if (!.@sel[.@q])
+			return -6;
+	}
+	// 분기에서 벗어난 이전 답변은 통계에 섞이지 않도록 지운다.
+	if (.@hidden$ != "" && query_sql("DELETE FROM `need_survey_answer` WHERE `survey_id`=" + .@sid + " AND `account_id`=" + .@aid + " AND `question_id` IN (0" + .@hidden$ + ")") < 0)
+		return -4;
 
 	.@rn = getvariableofnpc(.RewardCount, .@npc$);
 	if (.@rn > 0) {
@@ -747,6 +955,7 @@ S_Config:
 	mes "SurveyID : " + getvariableofnpc(.SurveyID, .@npc$);
 	mes "제목 : " + getvariableofnpc(.SurveyTitle$, .@npc$);
 	mes "참여 레벨 : Base Lv." + getvariableofnpc(.MinLevel, .@npc$) + " 이상";
+	mes "서술형 최소 : " + getvariableofnpc(.TextMinLen, .@npc$) + "자";
 	mes "사유 길이 : " + getvariableofnpc(.ReasonMinLen, .@npc$) + " ~ " + getvariableofnpc(.ReasonMaxLen, .@npc$) + "자";
 	mes "팝업 지연 : " + getvariableofnpc(.PopupDelay, .@npc$) + "ms";
 	.@rn = getvariableofnpc(.RewardCount, .@npc$);
@@ -765,6 +974,7 @@ S_Config:
 	for (.@q = 1; .@q <= .@qn; .@q++) {
 		mes getarg(1) + " 문항 " + .@q + " / " + .@qn;
 		mes "Q" + .@q + ". " + getvariableofnpc(.Question$[.@q], .@npc$);
+		mes "^777777종류 " + getvariableofnpc(.Type[.@q], .@npc$) + ((getvariableofnpc(.Cond$[.@q], .@npc$) == "") ? "" : " / 분기 " + getvariableofnpc(.Cond$[.@q], .@npc$)) + "^000000";
 		deletearray .@opt$;
 		explode(.@opt$, getvariableofnpc(.Choice$[.@q], .@npc$), ":");
 		for (.@i = 0; .@i < getarraysize(.@opt$); .@i++)
@@ -787,6 +997,22 @@ S_Stats:
 		return;
 	}
 
+	// 국가별 보기 : 1번 문항(국가) 답변으로 거른다. 희망 요일·시간대는 현지 시간이라 필요하다.
+	.@filter$ = "";
+	.@fname$ = "전체";
+	if (.@cur) {
+		mes .@hd$;
+		mes "어느 국가의 답변을 볼까요?";
+		mes "^777777요일·시간대는 각자 현지 기준 답변입니다.^000000";
+		explode(.@country$, getvariableofnpc(.Choice$[1], .@npc$), ":");
+		.@f = select("전체:" + getvariableofnpc(.Choice$[1], .@npc$)) - 1;
+		clear;
+		if (.@f > 0) {
+			.@fname$ = .@country$[.@f - 1];
+			.@filter$ = " AND EXISTS (SELECT 1 FROM `need_survey_answer` k WHERE k.`survey_id`=a.`survey_id` AND k.`account_id`=a.`account_id` AND k.`question_id`=1 AND k.`selected_answer`=" + .@f + ")";
+		}
+	}
+
 	// 문항 목록 : 현재 설문은 스크립트 설정, 지난 설문은 DB 에 남은 질문 스냅샷
 	if (.@cur) {
 		.@qn = getvariableofnpc(.QuestionCount, .@npc$);
@@ -799,6 +1025,7 @@ S_Stats:
 		.@qn = query_sql("SELECT a.`question_id`, MAX(a.`question_text`) " + .@join$ + " GROUP BY a.`question_id` ORDER BY a.`question_id`", .@qid, .@qt$);
 
 	mes .@hd$ + " 설문 #" + .@sid;
+	mes "보기 : " + .@fname$;
 	mes "총 참여자 수 : ^0055FF" + .@total + "명^000000";
 	mes "보상 지급 확인 : " + .@claimed + "명";
 	if (.@total > .@claimed)
@@ -811,10 +1038,15 @@ S_Stats:
 		deletearray .@sa;
 		deletearray .@stx$;
 		deletearray .@cnt;
-		.@rows = query_sql("SELECT a.`selected_answer`, MAX(a.`selected_text`), COUNT(*) " + .@join$ + " AND a.`question_id`=" + .@q + " GROUP BY a.`selected_answer` ORDER BY a.`selected_answer`", .@sa, .@stx$, .@cnt);
+		.@rows = query_sql("SELECT a.`selected_answer`, MAX(a.`selected_text`), COUNT(*) " + .@join$ + " AND a.`question_id`=" + .@q + .@filter$ + " GROUP BY a.`selected_answer` ORDER BY a.`selected_answer`", .@sa, .@stx$, .@cnt);
+		// 분기 문항은 응답한 사람 수를 분모로 한다.
+		.@ans = 0;
+		for (.@j = 0; .@j < .@rows; .@j++)
+			.@ans += .@cnt[.@j];
 
 		mes .@hd$ + " 설문 #" + .@sid + " (" + (.@k + 1) + " / " + .@qn + ")";
 		mes "^0055FFQ" + .@q + ". " + .@qt$[.@k] + "^000000";
+		mes "^777777" + .@fname$ + " / 응답 " + .@ans + "명^000000";
 
 		if (.@cur) {
 			// 현재 설문은 응답이 0명인 선택지도 함께 보여 준다.
@@ -827,12 +1059,12 @@ S_Stats:
 					if (.@sa[.@j] == .@i + 1)
 						.@c = .@cnt[.@j];
 				}
-				mes "" + (.@i + 1) + ". " + .@opt$[.@i] + " : " + .@c + "명" + callfunc("F_NEED_Survey_Pct$", .@c, .@total);
+				mes "" + (.@i + 1) + ". " + .@opt$[.@i] + " : " + .@c + "명" + callfunc("F_NEED_Survey_Pct$", .@c, .@ans);
 			}
 		}
 		else {
 			for (.@j = 0; .@j < .@rows; .@j++)
-				mes .@sa[.@j] + ". " + .@stx$[.@j] + " : " + .@cnt[.@j] + "명" + callfunc("F_NEED_Survey_Pct$", .@cnt[.@j], .@total);
+				mes .@sa[.@j] + ". " + .@stx$[.@j] + " : " + .@cnt[.@j] + "명" + callfunc("F_NEED_Survey_Pct$", .@cnt[.@j], .@ans);
 			if (.@rows < 1)
 				mes "(응답 없음)";
 		}
@@ -848,9 +1080,12 @@ S_Reasons:
 	.@join$ = "FROM `need_survey_answer` a JOIN `need_survey_complete` c ON c.`survey_id`=a.`survey_id` AND c.`account_id`=a.`account_id` AND c.`completed`=1 WHERE a.`survey_id`=" + .@sid;
 
 	if (.@cur) {
-		.@qn = getvariableofnpc(.QuestionCount, .@npc$);
-		for (.@q = 1; .@q <= .@qn; .@q++)
-			.@qid[.@q - 1] = .@q;
+		.@all = getvariableofnpc(.QuestionCount, .@npc$);
+		.@qn = 0;
+		for (.@q = 1; .@q <= .@all; .@q++) {
+			if (getvariableofnpc(.Type[.@q], .@npc$) != 2)
+				.@qid[.@qn++] = .@q;
+		}
 	}
 	else
 		.@qn = query_sql("SELECT DISTINCT a.`question_id` " + .@join$ + " ORDER BY a.`question_id`", .@qid);
@@ -866,7 +1101,11 @@ S_Reasons:
 	for (.@k = 0; .@k < .@qn; .@k++)
 		.@menu$ = .@menu$ + "Q" + .@qid[.@k] + ":";
 	mes .@hd$ + " 설문 #" + .@sid;
-	mes "사유를 볼 문항을 고르세요.";
+	mes "사유·서술을 볼 문항을 고르세요.";
+	if (.@cur) {
+		for (.@k = 0; .@k < .@qn; .@k++)
+			mes "^777777Q" + .@qid[.@k] + ". " + getvariableofnpc(.Question$[.@qid[.@k]], .@npc$) + "^000000";
+	}
 	.@k = select(.@menu$ + "돌아가기") - 1;
 	if (.@k >= .@qn)
 		return;
@@ -879,8 +1118,8 @@ S_Reasons:
 		deletearray .@stx$;
 		deletearray .@rs$;
 		deletearray .@dt$;
-		query_sql("SELECT COUNT(*) " + .@join$ + " AND a.`question_id`=" + .@q, .@all);
-		.@rows = query_sql("SELECT a.`char_name`, a.`selected_text`, a.`reason`, DATE_FORMAT(c.`completed_at`,'%m/%d %H:%i') " + .@join$ + " AND a.`question_id`=" + .@q + " ORDER BY c.`completed_at` DESC, a.`account_id` LIMIT " + (.@page * 5) + ",5", .@name$, .@stx$, .@rs$, .@dt$);
+		query_sql("SELECT COUNT(*) " + .@join$ + " AND a.`question_id`=" + .@q + " AND a.`reason`<>''", .@all);
+		.@rows = query_sql("SELECT a.`char_name`, a.`selected_text`, a.`reason`, DATE_FORMAT(c.`completed_at`,'%m/%d %H:%i') " + .@join$ + " AND a.`question_id`=" + .@q + " AND a.`reason`<>'' ORDER BY c.`completed_at` DESC, a.`account_id` LIMIT " + (.@page * 5) + ",5", .@name$, .@stx$, .@rs$, .@dt$);
 
 		mes .@hd$ + " #" + .@sid + " Q" + .@q + " (" + (.@page * 5 + ((.@rows > 0) ? 1 : 0)) + "~" + (.@page * 5 + ((.@rows > 0) ? .@rows : 0)) + " / " + .@all + "건)";
 		for (.@i = 0; .@i < .@rows; .@i++) {
