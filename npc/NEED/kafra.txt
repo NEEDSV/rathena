@@ -114,6 +114,7 @@ EXIT:
 	goto M_Exit;
 	
 All:
+	.@mado_menu$ = needtr(" ~ 기갑병: ~ 강화복", " ~ Mado Gear (Robot): ~ Mado Gear (Suit)");
 	.@body2 = getlook(LOOK_BODY2);
 
 	// 직업 코스튬이 블랙스미스 / 화이트스미스 외형이면 마도기어 대여 차단
@@ -140,10 +141,11 @@ All:
 	}
 	else if (((eaclass()&EAJ_THIRDMASK)==EAJ_MECHANIC) && !checkcart() && getskilllv("MC_PUSHCART")) {
 		if (!checkmadogear() && getskilllv("NC_MADOLICENCE") && !.@block_mado_body2) {
-			if(select(needtr(" ~ 카트: ~ 마도", " ~ Cart: ~ Mado Gear"))==1)
+			.@choice = select(needtr(" ~ 카트:", " ~ Cart:") + .@mado_menu$);
+			if (.@choice == 1)
 				setcart;
 			else
-				setmadogear;
+				setmadogear 1, (.@choice == 2 ? MADO_ROBOT : MADO_SUIT);
 		} else {
 			setcart;
 		}
@@ -164,7 +166,8 @@ All:
 			setriding;
 	}
 	else if (!checkmadogear() && getskilllv("NC_MADOLICENCE") && !.@block_mado_body2) {
-		setmadogear;
+		.@choice = select(.@mado_menu$);
+		setmadogear 1, (.@choice == 1 ? MADO_ROBOT : MADO_SUIT);
 	}
 	else {
 		if (.@block_mado_body2 && getskilllv("NC_MADOLICENCE")) {
