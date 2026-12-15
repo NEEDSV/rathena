@@ -1932,7 +1932,16 @@ int64 battle_calc_damage(block_list *src,block_list *bl,struct Damage *d,int64 d
 		//Finally added to remove the status of immobile when Aimed Bolt is used. [Jobbie]
 		if( skill_id == RA_AIMEDBOLT && (tsc->getSCE(SC_BITE) || tsc->getSCE(SC_ANKLE) || tsc->getSCE(SC_ELECTRICSHOCKER)) ) {
 			status_change_end(bl, SC_BITE);
-			status_change_end(bl, SC_ANKLE);
+			if (const auto* ankle = tsc->getSCE(SC_ANKLE)) {
+				// Only a trap-backed hold has a group ID. Save it before ending the status.
+				const int32 group_id = ankle->val2;
+				status_change_end(bl, SC_ANKLE);
+				if (group_id > 0) {
+					auto group = skill_id2group(group_id);
+					if (group && group->skill_id == HT_ANKLESNARE && group->val2 == bl->id)
+						skill_delunitgroup(group);
+				}
+			}
 			status_change_end(bl, SC_ELECTRICSHOCKER);
 		}
 
