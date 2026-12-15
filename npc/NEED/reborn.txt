@@ -426,23 +426,23 @@ S_GiveEveryReward:
 	mes needtr("환생 ", "Base rewards granted for rebirth #") + .@count + needtr("회 기본 보상을 지급합니다.", ".");
 
 	if (.Every_CostumeBox_ID > 0 && .Every_CostumeBox_Amount > 0) {
-		callsub S_GiveItem, .Every_CostumeBox_ID, .Every_CostumeBox_Amount;
+		callfunc "F_NEED_Rebirth_GiveItem", .Every_CostumeBox_ID, .Every_CostumeBox_Amount;
 		mes "- " + callsub(S_ItemName, .Every_CostumeBox_ID) + " " + .Every_CostumeBox_Amount + needtr("개", "");
 	}
 
 	if (.Every_RebirthCoin_ID > 0 && .Every_RebirthCoin_Amount > 0) {
-		callsub S_GiveItem, .Every_RebirthCoin_ID, .Every_RebirthCoin_Amount;
+		callfunc "F_NEED_Rebirth_GiveItem", .Every_RebirthCoin_ID, .Every_RebirthCoin_Amount;
 		mes "- " + callsub(S_ItemName, .Every_RebirthCoin_ID) + " " + .Every_RebirthCoin_Amount + needtr("개", "");
 	}
 
 	if (.Every_ExpManual_ID > 0 && .Every_ExpManual_Amount > 0) {
-		callsub S_GiveItem, .Every_ExpManual_ID, .Every_ExpManual_Amount;
+		callfunc "F_NEED_Rebirth_GiveItem", .Every_ExpManual_ID, .Every_ExpManual_Amount;
 		mes "- " + callsub(S_ItemName, .Every_ExpManual_ID) + " " + .Every_ExpManual_Amount + needtr("개", "");
 	}
 	
 	if (.Every_GoldBox_ID > 0 && .Every_GoldBox_Amount > 0) {
 		.@rand = rand(1,5);
-		callsub S_GiveItem, .Every_GoldBox_ID, .Every_GoldBox_Amount + .@rand;
+		callfunc "F_NEED_Rebirth_GiveItem", .Every_GoldBox_ID, .Every_GoldBox_Amount + .@rand;
 		.@textcount = .Every_GoldBox_Amount + .@rand;
 		mes "- " + callsub(S_ItemName, .Every_GoldBox_ID) + " " + .@textcount + needtr("개", "");
 	}
@@ -463,7 +463,7 @@ S_GiveEveryNReward:
 
 	mes needtr(.EveryN_Count + "회마다 지급되는 추가 보상입니다.", "Extra reward granted every " + .EveryN_Count + " rebirths.");
 	mes "- " + callsub(S_ItemName, .EveryN_ItemID) + " " + .EveryN_Amount + needtr("개", "");
-	callsub S_GiveItem, .EveryN_ItemID, .EveryN_Amount;
+	callfunc "F_NEED_Rebirth_GiveItem", .EveryN_ItemID, .EveryN_Amount;
 
 	return;
 
@@ -575,7 +575,7 @@ S_GiveMilestoneFixed:
 		return;
 	}
 
-	callsub S_GiveItem, .@item_id, .@amount;
+	callfunc "F_NEED_Rebirth_GiveItem", .@item_id, .@amount;
 	setd .ClaimPrefix$ + .@count, 1;
 
 	mes "- " + callsub(S_ItemName, .@item_id) + " " + .@amount + needtr("개", "");
@@ -673,7 +673,7 @@ S_GiveCostumeChoice:
 			return;
 		}
 
-		callsub S_GiveItem, .ChoiceItem[.@idx], 1;
+		callfunc "F_NEED_Rebirth_GiveItem", .ChoiceItem[.@idx], 1;
 		setd .ClaimPrefix$ + .@count, 1;
 
 		mes needtr("[환생 관리자]", "[Rebirth Manager]");
@@ -755,18 +755,6 @@ S_ShowRewardInfo:
 	mes .Cnt_EffectStone + needtr("회 + ", " + ") + .Cnt_FootprintStone + needtr("회 세트 장착 시 보너스", " rebirths: set bonus while all pieces are worn");
 	mes .Cnt_UpperCostume + needtr("회 + ", " + ") + .Cnt_MiddleCostume + needtr("회 + ", " + ") + .Cnt_LowerCostume + needtr("회 + ", " + ") + .Cnt_GarmentCostume + needtr("회 세트 장착 시 보너스", " rebirths: set bonus while all pieces are worn");
 	mes .Cnt_Aura + needtr("회 + ", " + ") + .Cnt_Title + needtr("회 + ", " + ") + .Cnt_FinalEffect + needtr("회 세트 장착 시 보너스", " rebirths: set bonus while all pieces are worn");
-	return;
-
-S_GiveItem:
-	.@item_id = getarg(0);
-	.@amount = getarg(1);
-
-	if (.@item_id <= 0 || .@amount <= 0) {
-		dispbottom needtr("[환생] 미설정 보상이 있어 지급하지 않았습니다. item_id=", "[Rebirth] A reward is not configured and was not granted. item_id=") + .@item_id + " amount=" + .@amount;
-		return;
-	}
-
-	getitem .@item_id, .@amount;
 	return;
 
 S_ItemName:
@@ -1035,6 +1023,30 @@ OnInit:
 		"rebirth_garment_03";
 	end;
 }
+function	script	F_NEED_Rebirth_GiveItem	{
+	.@item_id = getarg(0);
+	.@amount = getarg(1);
+
+	if (.@item_id <= 0 || .@amount <= 0) {
+		dispbottom needtr("[환생] 미설정 보상이 있어 지급하지 않았습니다. item_id=", "[Rebirth] A reward is not configured and was not granted. item_id=") + .@item_id + " amount=" + .@amount;
+		return;
+	}
+
+	// Check after the job/stat reset and after each preceding reward.
+	if (checkweight(.@item_id, .@amount)) {
+		getitem .@item_id, .@amount;
+		return;
+	}
+
+	setarray .@items[0], .@item_id;
+	setarray .@amounts[0], .@amount;
+	mail getcharid(0), "NEED", needtr("환생 보상", "Rebirth Reward"),
+		needtr("소지 무게 또는 공간이 부족해 환생 보상을 우편으로 보냅니다.", "Your inventory could not hold this rebirth reward. Please collect it here."),
+		0, .@items, .@amounts;
+	dispbottom needtr("[환생] 우편 발송: ", "[Rebirth] Sent by mail: ") + getitemname(.@item_id) + " x" + .@amount;
+	return;
+}
+
 function	script	F_NEED_Rebirth_ResetCharacter	{
 	// 환생 전 직업 및 세컨드 코스튬 상태 저장
 	.@old_class = Class;
@@ -1070,7 +1082,7 @@ function	script	F_NEED_Rebirth_ResetCharacter	{
 
 	// 환생 전 세컨드 코스튬 상태였다면 외형 초기화 후 티켓 반환
 	if (.@old_body_style != .@old_class) {
-		getitem 6959, 1;
+		callfunc "F_NEED_Rebirth_GiveItem", 6959, 1;
 		dispbottom needtr("[환생] 세컨드 코스튬 티켓 1개가 지급되었습니다.", "[Rebirth] You received 1 Second Costume Ticket.");
 	}
 
