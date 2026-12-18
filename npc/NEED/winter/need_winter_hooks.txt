@@ -1,0 +1,74 @@
+//============================================================
+// NEED 2026 겨울 축제 - 기존 보상 지점에 붙는 겨울 재화 (기념 던전 D-01 / 전장 D-02)
+//============================================================
+//= 두 함수 모두 기존 보상이 이미 지급된 직후, 기존 자격 검사를 그대로 통과한 경우에만 불린다.
+//= 기존 보상의 수량 / 게이트 / 순서는 바꾸지 않는다. 겨울 스크립트가 로드되지 않았거나 준비가 안 됐으면
+//= 호출하는 쪽이 $NEED_WT_READY 로 건너뛴다 (함수가 없을 때 callfunc 오류로 기존 지급이 끊기지 않게).
+//=
+//= 기념 던전 (D-01, MD-1 B, MD-2 A)
+//=   F_NEED_MD_ClearBonus 의 행운 금화 주머니 지급 바로 뒤. 같은 판 1회 / 보스 맵 참여자 / 던전별 IP 일 3회
+//=   기존 게이트를 그대로 따른다 (게이트를 통과해 주머니를 받은 캐릭터만). 가족 예외 없음(기존 MD 그대로).
+//=   판정 시각 = 지급 시각(KST 겨울 시계). 하급 2/1, 중급 3/2, 상급 5/3.
+//= 레거시 전장 (D-02, D-03, P-4)
+//=   F_BG_Badge / F_KvM_GrantReward 의 기존 지급 직후(할로윈 호출보다 앞). 승패 무관.
+//=   기존 완료 기록이 없으므로 기존 지급 시각으로 판정한다 (신규 시각 기록 없음). 티에라 2/1, 플라비우스 2/1, KvM 3/2.
+//=   2:2 / 3:3 은 MITEM 규칙 버전(need_duo2v2_p3_rules.txt / need_bg3_p3_rules.txt)으로 지급한다.
+//============================================================
+
+// 지급 공통. getarg: 0 코인 / 1 장식 / 2 source$ / 3 reference$
+// 받을 칸이 없으면 지급하지 않고 LOST 로그 + 안내 (바닥 드롭 / 재시도 없음).
+function	script	F_WT_GiveCurrency	{
+	.@c = getarg(0);
+	.@o = getarg(1);
+	.@b$ = "";
+	if (.@c > 0)
+		.@b$ = callfunc("F_WT_Coin") + ":" + .@c;
+	if (.@o > 0)
+		.@b$ += ((.@b$ != "") ? "," : "") + callfunc("F_WT_Orn") + ":" + .@o;
+	if (.@b$ == "")
+		return 0;
+	.@why$ = callfunc("F_WT_CanGive$", .@b$, 0, 0);
+	if (.@why$ != "") {
+		callfunc "F_WT_Log", "LOST", getarg(2), 0, 0, 0, 0, getarg(3, ""), "why=" + .@why$ + " coin=" + .@c + " orn=" + .@o;
+		dispbottom needtr("[겨울 축제] 소지품 칸이나 무게가 부족해 겨울 재화를 받지 못했습니다.", "[Winter Festival] Not enough inventory space or weight: no winter currency was given."), 0xFF6666;
+		return 0;
+	}
+	callfunc "F_WT_GiveBundle", .@b$, 0, 0, getarg(2), getarg(3, "");
+	dispbottom needtr("[겨울 축제] 겨울 축제 코인 ", "[Winter Festival] Winter Festival Coin x") + .@c + needtr("개, 크리스마스 장식 ", ", Christmas Ornament x") + .@o + needtr("개를 받았습니다.", " received."), 0x66CCFF;
+	return 1;
+}
+
+// 기념 던전. getarg(0) 던전 키 (F_NEED_MD_ClearBonus 의 키)
+function	script	F_WT_MDReward	{
+	.@key$ = getarg(0);
+	if (callfunc("F_WT_Open", "MD") != 1)
+		return 0;
+	// 하급
+	if (.@key$ == "GEFFEN" || .@key$ == "CULVERT") {
+		.@c = 2; .@o = 1;
+	}
+	// 중급
+	else if (.@key$ == "JITTERBUG" || .@key$ == "AIRSHIP" || .@key$ == "DEVILTOWER" || .@key$ == "CHARLESTON" || .@key$ == "CENTRALLAB") {
+		.@c = 3; .@o = 2;
+	}
+	// 상급
+	else if (.@key$ == "HORROR" || .@key$ == "SARAH" || .@key$ == "LASTROOM") {
+		.@c = 5; .@o = 3;
+	}
+	else
+		return 0;
+	return callfunc("F_WT_GiveCurrency", .@c, .@o, "MD", .@key$ + "_I" + instance_id());
+}
+
+// 레거시 전장. getarg(0) 1 티에라 / 2 플라비우스 / 3 KvM
+function	script	F_WT_BGReward	{
+	.@st = getarg(0);
+	if (.@st < 1 || .@st > 3)
+		return 0;
+	if (callfunc("F_WT_Open", "BG") != 1)
+		return 0;
+	setarray .@c[1], 2, 2, 3;
+	setarray .@o[1], 1, 1, 2;
+	setarray .@n$[1], "TIERRA", "FLAVIUS", "KVM";
+	return callfunc("F_WT_GiveCurrency", .@c[.@st], .@o[.@st], "BG", .@n$[.@st]);
+}

@@ -1,0 +1,210 @@
+//============================================================
+// NEED 2026 겨울 축제 - 루티에 마을 NPC / payo2 왕복 / Event Hub 모듈 (D-21 B / P-8 A)
+//============================================================
+//= 6가지 기능 NPC 를 루티에(xmas) 중앙 트리 둘레에 모은다 (트리 모델 x142~152 y138~149, 워퍼 도착 147,134).
+//=   산타 클로스(특별 선물)   138,138     크리스마스 트리(기부/보상) 139,144
+//=   겨울 상인(교환)          156,144     산타 포링(선물 배달)       157,138
+//=   루돌프(겨울의 침략자)    154,152     축제 안내원(안내/payo2 복귀) 141,152
+//=   좌표는 서버 맵캐시 통행 셀 + 주변 로드 NPC 없음 확인(조사 보고). 클라이언트 표시는 실제 화면 확인 필요.
+//= payo2 진입 NPC 는 별도 1개(겨울 축제 안내 눈사람, payo2 108,101). 6기능의 안내원과는 다른 NPC 이며,
+//=   기능은 루티에로 가는 무료 이동 하나뿐. (할로윈 NPC 자리 113,101 / 111,101 은 비워 둔다)
+//= 표시: ACTIVE 전부 / CLAIM_ONLY 트리·상인·안내원·루돌프(보관 보상 수령만)·payo2 진입 / PRE 안내원·payo2 진입(안내만) /
+//=   OFF·CLOSED 전부 숨김. 1분마다, 그리고 OnInit 에서 맞춘다.
+//============================================================
+
+function	script	F_WT_TownSync	{
+	.@ph = needwinterclock(1);
+	if (!$NEED_WT_READY)
+		.@ph = 0;
+	setarray .@n$[0], "산타 클로스#wt26", "크리스마스 트리#wt26", "겨울 상인#wt26", "산타 포링#wt26", "루돌프#wt26", "축제 안내원#wt26", "겨울 축제 안내 눈사람#wt26p";
+	// 단계별 표시 (0 OFF, 1 PRE, 2 ACTIVE, 3 CLAIM, 4 CLOSED)
+	setarray .@pre[0],    0, 0, 0, 0, 0, 1, 1;
+	setarray .@act[0],    1, 1, 1, 1, 1, 1, 1;
+	setarray .@clm[0],    0, 1, 1, 0, 1, 1, 1;
+	for (.@i = 0; .@i < 7; .@i++) {
+		.@on = 0;
+		if (.@ph == 1) .@on = .@pre[.@i];
+		else if (.@ph == 2) .@on = .@act[.@i];
+		else if (.@ph == 3) .@on = .@clm[.@i];
+		if (.@on)
+			enablenpc .@n$[.@i];
+		else
+			disablenpc .@n$[.@i];
+	}
+	if ($@wt_town_phase != .@ph) {
+		if ($@wt_town_phase > 0 || .@ph > 0)
+			callfunc "F_WT_Log", "PHASE", "TOWN", 0, 0, 0, 0, "", "from=" + $@wt_town_phase + " to=" + .@ph;
+		$@wt_town_phase = .@ph;
+		// Event Hub: 겨울이 진행(ACTIVE / CLAIM)이면 연결을 가져온다. 다른 이벤트가 진행 중이면 빼앗지 않는다.
+		if (.@ph == 2 || .@ph == 3)
+			callfunc "F_NEED_EventHub_Claim", "F_NEED_WT26_Hub", 202612;
+		callfunc "F_NEED_EventHub_Update";
+	}
+	return .@ph;
+}
+
+-	script	WinterTown#wt26	-1,{
+	end;
+
+OnInit:
+	$@wt_town_phase = -1;
+	callfunc "F_NEED_EventHub_Register", "F_NEED_WT26_Hub";
+	callfunc "F_WT_TownSync";
+	initnpctimer;
+	end;
+
+OnTimer60000:
+	stopnpctimer;
+	callfunc "F_WT_TownSync";
+	initnpctimer;
+	end;
+}
+
+xmas,138,138,5	script	산타 클로스#wt26	4_M_SANTA,{
+	callfunc "F_WT_GiftTalk";
+	end;
+OnInit:
+	setnpcnameen "Santa Claus";
+	end;
+}
+
+xmas,139,144,6	script	크리스마스 트리#wt26	4_M_SNOWMAN_G,{
+	callfunc "F_WT_TreeTalk";
+	end;
+OnInit:
+	setnpcnameen "Christmas Tree";
+	end;
+}
+
+xmas,156,144,4	script	겨울 상인#wt26	4_XMAS_CAT1,{
+	callfunc "F_WT_ShopTalk";
+	end;
+OnInit:
+	setnpcnameen "Winter Merchant";
+	end;
+}
+
+xmas,157,138,4	script	산타 포링#wt26	4_PORING,{
+	callfunc "F_WT_MiniTalk";
+	end;
+OnInit:
+	setnpcnameen "Santa Poring";
+	end;
+}
+
+xmas,154,152,4	script	루돌프#wt26	4_M_REINDEER,{
+	callfunc "F_WT_BossTalk";
+	end;
+OnInit:
+	setnpcnameen "Rudolph";
+	end;
+}
+
+// 안내 + payo2 복귀 (6기능 중 하나)
+xmas,141,152,5	script	축제 안내원#wt26	4_M_SNOWMAN_R,{
+	.@n$ = needtr("[축제 안내원]", "[Festival Guide]");
+	mes .@n$;
+	callfunc "F_WT_GuideMes";
+	next;
+	if (select(needtr("payo2 로 돌아가기", "Return to payo2"), needtr("그만두기", "Leave")) == 1)
+		warp "payo2", 113, 98;
+	close;
+OnInit:
+	setnpcnameen "Festival Guide";
+	end;
+}
+
+// payo2 진입 (별도 NPC, 무료 이동)
+payo2,108,101,4	script	겨울 축제 안내 눈사람#wt26p	4_M_SNOWMAN_B,{
+	.@n$ = needtr("[겨울 축제 안내 눈사람]", "[Winter Festival Snowman]");
+	mes .@n$;
+	.@ph = needwinterclock(1);
+	if (.@ph == 1) {
+		mes needtr("겨울 축제가 곧 시작돼요! ^0055FF2026-12-19 (토) 04:00^000000", "The Winter Festival starts soon! ^0055FF2026-12-19 (Sat) 04:00 KST^000000");
+		callfunc "F_WT_GuideMes";
+		close;
+	}
+	if (.@ph != 2 && .@ph != 3) {
+		callfunc "F_WT_ClosedMes", 0;
+		close;
+	}
+	mes needtr("눈 내리는 장난감 마을 루티에로 데려다줄까요? (무료)", "Shall I take you to Lutie, the snowy toy town? (free)");
+	next;
+	if (select(needtr("루티에로 가기", "Go to Lutie"), needtr("그만두기", "Leave")) == 1)
+		warp "xmas", 150, 138;
+	close;
+OnInit:
+	setnpcnameen "Winter Festival Snowman";
+	end;
+}
+
+// 안내 문구 (mes)
+function	script	F_WT_GuideMes	{
+	mes needtr("^0055FF겨울 축제^000000 2026-12-19 04:00 ~ 2027-01-30 04:00 (KST)", "^0055FFWinter Festival^000000 Dec 19 04:00 ~ Jan 30 04:00 KST");
+	mes needtr("수령 / 교환은 2027-02-06 04:00 까지", "Claims / exchange until Feb 6 04:00 KST");
+	mes needtr("- 사냥, 기념 던전, 전장, 선물 배달, 침략자 보스로 코인과 장식을 모아요.", "- Collect coins and ornaments from hunting, memorial dungeons, battlegrounds, Gift Delivery and the invader bosses.");
+	mes needtr("- 장식은 크리스마스 트리에 기부, 코인은 겨울 상인에게서 교환.", "- Donate ornaments to the Christmas Tree, trade coins with the Winter Merchant.");
+	mes needtr("- 특별 기간 12/25 04:00~12/28 04:00, 1/1 04:00~1/4 04:00: EXP +100%, 일반 드롭 +50%, 사냥 겨울 재화 x1.5, 산타 선물.", "- Special periods Dec 25 04:00-Dec 28 04:00 and Jan 1 04:00-Jan 4 04:00 KST: EXP +100%, normal drop +50%, hunting winter currency x1.5, Santa's gift.");
+	mes "^999999" + callfunc("F_WT_BurnStatus$") + "^000000";
+	return;
+}
+
+//------------------------------------------------------------
+// Event Hub 모듈 (need_event_hub.txt 규약)
+//------------------------------------------------------------
+function	script	F_NEED_WT26_Hub	{
+	.@sec$ = getarg(0);
+	if (.@sec$ == "TITLE")
+		return needtr("2026 겨울 축제", "2026 Winter Festival");
+	if (.@sec$ == "PERIOD")
+		return "2026.12.19 04:00 ~ 2027.01.30 04:00 (KST)";
+	if (.@sec$ == "ACTIVE") {
+		.@ph = needwinterclock(1);
+		return ($NEED_WT_READY && (.@ph == 2 || .@ph == 3));
+	}
+	if (.@sec$ == "SYNC") {
+		$@wt_town_phase = -1;
+		callfunc "F_WT_TownSync";
+		return 0;
+	}
+	if (.@sec$ == "MENU")
+		return needtr("이벤트 안내:크리스마스 트리 - 기부 / 보상:겨울 상인 - 교환:산타 선물 배달:겨울의 침략자:산타 특별 선물:내 겨울 현황", "Event guide:Christmas Tree - donate / rewards:Winter Merchant - exchange:Gift Delivery:Winter Invaders:Santa's special gift:My winter status");
+	if (.@sec$ == "HEAD") {
+		mes needtr("코인과 장식을 모아 트리를 밝히고 보상을 받아요.", "Gather coins and ornaments, light the Tree and earn rewards.");
+		mes "^999999------------------------------------^000000";
+		mes "^999999" + callfunc("F_WT_BurnStatus$") + "^000000";
+		return 0;
+	}
+	if (.@sec$ == "RUN") {
+		.@sel = getarg(1);
+		if (.@sel == 1) {
+			callfunc "F_WT_GuideMes";
+			callfunc "F_NEED_EventHub_Size";
+			next;
+			return 1;
+		}
+		if (.@sel == 2)
+			callfunc "F_WT_TreeTalk";
+		if (.@sel == 3)
+			callfunc "F_WT_ShopTalk";
+		if (.@sel == 4)
+			callfunc "F_WT_MiniTalk";
+		if (.@sel == 5)
+			callfunc "F_WT_BossTalk";
+		if (.@sel == 6)
+			callfunc "F_WT_GiftTalk";
+		if (.@sel == 7) {
+			callfunc "F_WT_TreeStatusMes";
+			.@day = callfunc("F_WT_Day");
+			mes needtr("오늘 선물 배달 : ", "Gift Delivery today : ") + ((callfunc("F_WT_LimitUsed", "ACCOUNT", "MINI", .@day) > 0) ? needtr("완료", "done") : needtr("가능", "available"));
+			query_sql("SELECT COUNT(*) FROM `need_winter_boss_part` WHERE `account_id`=" + getcharid(3) + " AND `day`=" + .@day + " AND `seq`>0", .@got);
+			mes needtr("오늘 침략자 보상 : ", "Invader rewards today : ") + .@got + " / 3";
+			mes "^999999" + callfunc("F_WT_BurnStatus$") + "^000000";
+			callfunc "F_NEED_EventHub_Size";
+			next;
+			return 1;
+		}
+		return 0;
+	}
+	return 0;
+}

@@ -1,0 +1,345 @@
+//============================================================
+// NEED 2026 겨울 축제 - 공통 (시간 / 상태 / 한도 / 지급 / 로그)
+//============================================================
+//= 기간 (모두 KST, 시작 포함 / 종료 제외. 서버 로컬 시간대를 쓰지 않는다)
+//=   PRE        ~ 2026-12-19 04:00            안내만
+//=   ACTIVE     2026-12-19 04:00 ~ 2027-01-30 04:00 (42일, 6주)
+//=   CLAIM_ONLY 2027-01-30 04:00 ~ 2027-02-06 04:00 (수령 / 교환 / 안내 / 왕복만)
+//=   CLOSED     2027-02-06 04:00 ~
+//=   시각과 단계는 C++ needwinterclock() 하나에서만 읽는다 (드롭/EXP 와 같은 기준).
+//=   epoch 는 conf/battle/need_world_drop.conf 의 need_winter_* 값.
+//=   할로윈($NEED_HALLOWEEN_EVENT_ON)이 켜져 있으면 겨울은 OFF 로 본다 (동시 이벤트 금지).
+//=
+//= 논리일 = (epoch + 18000) / 86400  (KST 04:00 경계)
+//= 주차   = (epoch - ACTIVE 시작) / 604800  (ACTIVE 0~5, CLAIM_ONLY 는 5 로 고정 = 마지막 주 잔여 한도 동결)
+//=
+//= 재화 (D-06, 아이템 ID 는 battle conf need_winter_coin_item_id / need_winter_ornament_item_id)
+//=   겨울 축제 코인 1001903 (교환) / 크리스마스 장식 6536 (기부). 서로 환전 없음.
+//=
+//= 한도 원장 (기존 재사용): need_chuseok_exchange_limit, event_id 202612
+//=   ACCOUNT 와 IP 를 같이 센다. 가족(공용 명단 @needfamily, event_id 0)은 IP 검사만 면제, 계정 한도는 유지.
+//=   IP 카운터는 가족도 올린다 (같은 IP 의 다른 계정이 한도를 새로 얻지 않도록, 추석/할로윈과 같은 규칙).
+//=
+//= 로그: need_winter_event_log (sql-files/need_winter_2026.sql). 테이블이 없으면 겨울 콘텐츠는 열리지 않는다.
+//=
+//= 운영 스위치 (mapreg, 기본 0 = 동작). 1 이면 그 콘텐츠의 "새 동작"만 멈춘다. 시간 경계는 넘지 못한다.
+//=   $NEED_WT_HALT_HUNT / _MD / _BG / _TREE / _CLAIM / _SHOP / _GIFT / _MINI / _BOSS / _BURN / _SPECIAL / _COSTUME
+//=   $NEED_WT_GOAL_TOTAL / $NEED_WT_GOAL_WEEK  공동 목표 (G3.1-F01 승인 60000 / 6000, 개인 최종 1000. 자동 조정 없음, GM 하향만 사유 필수)
+//=   $NEED_WT_SHOP_EXTRA_ON  승인 전 교환 품목(16.1/16.2/전사자 재료, 빛나는 방어 스크롤) 노출 (기본 0)
+//============================================================
+
+function	script	F_WT_Now	{
+	return needwinterclock(0);
+}
+
+// 0 OFF / 1 PRE / 2 ACTIVE / 3 CLAIM_ONLY / 4 CLOSED
+function	script	F_WT_Phase	{
+	return needwinterclock(1);
+}
+
+function	script	F_WT_Special	{
+	return needwinterclock(2);
+}
+
+// getarg(0) epoch (생략 시 지금)
+function	script	F_WT_Day	{
+	return (getarg(0, needwinterclock(0)) + 18000) / 86400;
+}
+
+// 이벤트 주차 0~5. ACTIVE 밖이면 CLAIM_ONLY 는 5, 그 밖은 -1.
+function	script	F_WT_Week	{
+	.@phase = needwinterclock(1);
+	if (.@phase == 3)
+		return 5;
+	if (.@phase != 2)
+		return -1;
+	.@w = (needwinterclock(0) - getbattleflag("need_winter_active_start")) / 604800;
+	if (.@w < 0) .@w = 0;
+	if (.@w > 5) .@w = 5;
+	return .@w;
+}
+
+// 주차 시작일 문자열 (예: 12/19). 서버 시간대에 기대지 않도록 고정 표기.
+function	script	F_WT_WeekLabel$	{
+	setarray .@l$[0], "12/19", "12/26", "01/02", "01/09", "01/16", "01/23";
+	.@w = getarg(0);
+	if (.@w < 0 || .@w > 5)
+		return "-";
+	return .@l$[.@w];
+}
+
+function	script	F_WT_Coin	{
+	return getbattleflag("need_winter_coin_item_id");
+}
+
+function	script	F_WT_Orn	{
+	return getbattleflag("need_winter_ornament_item_id");
+}
+
+// 이벤트 의상. getarg(0) 0~5 교환소 01~06 / 6 개인 500 / 7 개인 1000 / 8 크리스마스 / 9 신년
+function	script	F_WT_Costume	{
+	.@first = getbattleflag("need_winter_costume_first_id");
+	if (.@first <= 0)
+		return 0;
+	return .@first + getarg(0);
+}
+
+function	script	F_WT_Halted	{
+	return getd("$NEED_WT_HALT_" + getarg(0));
+}
+
+// 콘텐츠를 지금 새로 쓸 수 있는가.
+// getarg(0) "TREE" 기부 / "CLAIM" 기여 보상 수령 / "SHOP" 교환 / "MINI" / "BOSS" / "GIFT" / "MD" / "BG" / "TOWN"
+// 반환 1 열림, 0 기간 밖, -1 운영 중단, -2 준비 안 됨(테이블/설정)
+function	script	F_WT_Open	{
+	.@c$ = getarg(0);
+	if (!$NEED_WT_READY)
+		return -2;
+	.@phase = needwinterclock(1);
+	if (.@c$ == "CLAIM" || .@c$ == "SHOP" || .@c$ == "TOWN")
+		.@ok = (.@phase == 2 || .@phase == 3);
+	else
+		.@ok = (.@phase == 2);
+	if (!.@ok)
+		return 0;
+	if (.@c$ != "TOWN" && callfunc("F_WT_Halted", .@c$))
+		return -1;
+	return 1;
+}
+
+// 닫힘 사유 안내 (mes). getarg(0) F_WT_Open 결과
+function	script	F_WT_ClosedMes	{
+	.@r = getarg(0);
+	.@phase = needwinterclock(1);
+	if (.@r == -1)
+		mes needtr("^FF0000지금은 운영자 점검으로 잠시 멈춰 있어요.^000000", "^FF0000This is paused for maintenance right now.^000000");
+	else if (.@r == -2)
+		mes needtr("^FF0000겨울 축제 준비가 끝나지 않았어요. 운영자에게 알려 주세요.^000000", "^FF0000The Winter Festival is not ready. Please tell an administrator.^000000");
+	else if (.@phase == 1 || .@phase == 0)
+		mes needtr("겨울 축제는 ^0055FF2026-12-19 (토) 04:00^000000 에 시작해요.", "The Winter Festival starts on ^0055FF2026-12-19 (Sat) 04:00 KST^000000.");
+	else if (.@phase == 3)
+		mes needtr("이 콘텐츠는 ^FF00002027-01-30 04:00^000000 에 끝났어요. 지금은 수령/교환 기간이에요.", "This ended on ^FF00002027-01-30 04:00 KST^000000. It is the claim / exchange period now.");
+	else
+		mes needtr("겨울 축제는 ^FF00002027-02-06 04:00^000000 에 모두 끝났어요.", "The Winter Festival fully ended on ^FF00002027-02-06 04:00 KST^000000.");
+	return;
+}
+
+// 공용 가족 명단(@needfamily, event_id 0) 그룹 번호. 없거나 조회 불가면 0.
+function	script	F_WT_Family	{
+	if (!$NEED_CHUSEOK_FAMILY_READY)
+		return 0;
+	.@rows = query_sql("SELECT m.`family_group_id` FROM `need_summer_attendance_family_member` m JOIN `need_summer_attendance_family_group` g ON g.`event_id`=m.`event_id` AND g.`family_group_id`=m.`family_group_id` WHERE m.`event_id`=0 AND m.`account_id`=" + getcharid(3) + " AND m.`active`=1 AND g.`active`=1 LIMIT 1", .@gid);
+	if (.@rows < 1)
+		return 0;
+	return .@gid;
+}
+
+//------------------------------------------------------------
+// 로그. 플레이어가 붙어 있으면 계정/캐릭터/IP/맵을 함께 남긴다.
+// getarg: 0 action$ / 1 source$ / 2 item / 3 amount(부호) / 4 cash / 5 zeny / 6 reference$ / 7 detail$
+//------------------------------------------------------------
+function	script	F_WT_Log	{
+	.@aid = 0; .@cid = 0; .@ip$ = ""; .@map$ = "";
+	if (playerattached()) {
+		.@aid = getcharid(3);
+		.@cid = getcharid(0);
+		.@ip$ = getcharip();
+		.@map$ = strcharinfo(3);
+	}
+	query_sql("INSERT INTO `need_winter_event_log` (`epoch`,`account_id`,`char_id`,`ip`,`action`,`source`,`item_id`,`amount`,`cash`,`zeny`,`map`,`reference_id`,`detail`) VALUES (" + needwinterclock(0) + "," + .@aid + "," + .@cid + ",'" + escape_sql(.@ip$) + "','" + escape_sql(getarg(0)) + "','" + escape_sql(getarg(1)) + "'," + getarg(2, 0) + "," + getarg(3, 0) + "," + getarg(4, 0) + "," + getarg(5, 0) + ",'" + escape_sql(.@map$) + "','" + escape_sql(getarg(6, "")) + "','" + escape_sql(getarg(7, "")) + "')");
+	return;
+}
+
+//------------------------------------------------------------
+// 계정 + IP 한도 (need_chuseok_exchange_limit, event_id 202612)
+//------------------------------------------------------------
+// 사용량. getarg: 0 scope$ ("ACCOUNT"/"IP") / 1 product$ / 2 period. -1 조회 실패.
+function	script	F_WT_LimitUsed	{
+	if (getarg(0) == "IP") {
+		.@sub$ = getcharip();
+		if (.@sub$ == "")
+			return -1;
+	}
+	else
+		.@sub$ = "" + getcharid(3);
+	return callfunc("F_NEED_Chuseok_LimitUsed", getarg(0), .@sub$, getarg(1), getarg(2), 202612);
+}
+
+// 남은 횟수 (계정과 IP 중 작은 쪽, 가족은 계정만). -1 조회 실패.
+// getarg: 0 product$ / 1 period / 2 cap
+function	script	F_WT_LimitLeft	{
+	.@ua = callfunc("F_WT_LimitUsed", "ACCOUNT", getarg(0), getarg(1));
+	.@ui = callfunc("F_WT_LimitUsed", "IP", getarg(0), getarg(1));
+	if (.@ua < 0 || .@ui < 0)
+		return -1;
+	.@left = getarg(2) - .@ua;
+	if (!callfunc("F_WT_Family") && getarg(2) - .@ui < .@left)
+		.@left = getarg(2) - .@ui;
+	return (.@left < 0) ? 0 : .@left;
+}
+
+// 한도 예약. 반환 1 성공 / 0 계정 한도 / -5 IP 한도 / -3 IP 확인 불가 / -4 조회 실패
+// getarg: 0 product$ / 1 period / 2 cap / 3 amount
+// 검사부터 예약까지 next/input/sleep 이 없어 같은 계정/IP 의 다른 캐릭터가 끼어들 수 없다.
+function	script	F_WT_LimitTake	{
+	.@p$ = getarg(0);
+	.@per = getarg(1);
+	.@cap = getarg(2);
+	.@n = getarg(3, 1);
+	.@acc$ = "" + getcharid(3);
+	.@ip$ = getcharip();
+	if (.@ip$ == "")
+		return -3;
+	if (.@n < 1)
+		return 0;
+	.@fam = callfunc("F_WT_Family");
+	.@ua = callfunc("F_NEED_Chuseok_LimitUsed", "ACCOUNT", .@acc$, .@p$, .@per, 202612);
+	.@ui = callfunc("F_NEED_Chuseok_LimitUsed", "IP", .@ip$, .@p$, .@per, 202612);
+	if (.@ua < 0 || .@ui < 0)
+		return -4;
+	if (.@ua + .@n > .@cap)
+		return 0;
+	if (!.@fam && .@ui + .@n > .@cap)
+		return -5;
+	if (callfunc("F_NEED_Chuseok_LimitReserve", "ACCOUNT", .@acc$, .@p$, .@per, .@cap, .@n, 202612) < 0)
+		return 0;
+	if (callfunc("F_NEED_Chuseok_LimitReserve", "IP", .@ip$, .@p$, .@per, (.@fam) ? 999999 : .@cap, .@n, 202612) < 0) {
+		callfunc "F_NEED_Chuseok_LimitRelease", "ACCOUNT", .@acc$, .@p$, .@per, .@n, 202612;
+		return -5;
+	}
+	return 1;
+}
+
+// 예약 되돌리기 (지급 직전 실패 시). getarg: 0 product$ / 1 period / 2 amount
+function	script	F_WT_LimitRelease	{
+	callfunc "F_NEED_Chuseok_LimitRelease", "ACCOUNT", "" + getcharid(3), getarg(0), getarg(1), getarg(2), 202612;
+	if (getcharip() != "")
+		callfunc "F_NEED_Chuseok_LimitRelease", "IP", getcharip(), getarg(0), getarg(1), getarg(2), 202612;
+	return;
+}
+
+// 한도 실패 안내 (mes). getarg(0) 결과
+function	script	F_WT_LimitMes	{
+	.@r = getarg(0);
+	if (.@r == 0)
+		mes needtr("^FF0000이 계정은 이미 받았거나 한도를 모두 썼어요.^000000", "^FF0000This account already received it or used up the limit.^000000");
+	else if (.@r == -5)
+		mes needtr("^FF0000같은 접속 IP 에서 이미 받았거나 한도를 모두 썼어요.^000000", "^FF0000It was already received or the limit is used up on your connection IP.^000000");
+	else if (.@r == -3)
+		mes needtr("^FF0000접속 IP 를 확인할 수 없어 처리하지 않았어요.^000000", "^FF0000Your connection IP could not be checked, so nothing was done.^000000");
+	else
+		mes needtr("^FF0000기록을 확인할 수 없어요. 잠시 후 다시 해 주세요.^000000", "^FF0000The records could not be checked. Please try again shortly.^000000");
+	mes needtr("^999999계정 + 접속 IP 기준입니다. 운영자가 승인한 가족 계정은 계정 기준만 적용돼요.^000000", "^999999Counted per account and per connection IP. Approved family accounts: per account only.^000000");
+	return;
+}
+
+//------------------------------------------------------------
+// 보상 묶음 "아이템:수량,아이템:수량" + 캐시 + 제니
+//------------------------------------------------------------
+// 받을 수 있는가 (지급 전 검사). 반환 "" 가능 / "WEIGHT" / "CASH" / "ZENY" / "ITEM"
+// getarg: 0 bundle$ / 1 cash / 2 zeny
+function	script	F_WT_CanGive$	{
+	.@b$ = getarg(0);
+	if (.@b$ != "") {
+		explode(.@parts$, .@b$, ",");
+		.@n = getarraysize(.@parts$);
+		for (.@i = 0; .@i < .@n; .@i++) {
+			explode(.@kv$, .@parts$[.@i], ":");
+			.@ids[.@i] = atoi(.@kv$[0]);
+			.@amt[.@i] = atoi(.@kv$[1]);
+			if (.@ids[.@i] <= 0 || .@amt[.@i] <= 0 || getitemname(.@ids[.@i]) == "null")
+				return "ITEM";
+		}
+		if (!checkweight2(.@ids, .@amt))
+			return "WEIGHT";
+	}
+	if (getarg(1, 0) > 0 && #CASHPOINTS > 2147483647 - getarg(1, 0))
+		return "CASH";
+	if (getarg(2, 0) > 0 && Zeny > MAX_ZENY - getarg(2, 0))
+		return "ZENY";
+	return "";
+}
+
+// 검사 실패 안내 (mes)
+function	script	F_WT_CanGiveMes	{
+	.@r$ = getarg(0);
+	if (.@r$ == "WEIGHT")
+		mes needtr("^FF0000소지품 칸이나 무게가 부족해요. 정리하고 다시 와 주세요.^000000", "^FF0000Not enough inventory space or weight. Make room and come back.^000000");
+	else if (.@r$ == "CASH")
+		mes needtr("^FF0000캐시 포인트가 최대치에 가까워 받을 수 없어요.^000000", "^FF0000Your Cash Points are too close to the maximum.^000000");
+	else if (.@r$ == "ZENY")
+		mes needtr("^FF0000제니가 최대치를 넘게 돼서 받을 수 없어요.^000000", "^FF0000You would go over the Zeny limit.^000000");
+	else
+		mes needtr("^FF0000보상 정보가 올바르지 않아요. 운영자에게 알려 주세요.^000000", "^FF0000The reward data is invalid. Please tell an administrator.^000000");
+	return;
+}
+
+// 지급 (검사는 미리 끝낸 상태여야 한다). 아이템마다 로그 1줄, 캐시/제니 1줄.
+// getarg: 0 bundle$ / 1 cash / 2 zeny / 3 source$ / 4 reference$
+function	script	F_WT_GiveBundle	{
+	.@b$ = getarg(0);
+	if (.@b$ != "") {
+		explode(.@parts$, .@b$, ",");
+		.@n = getarraysize(.@parts$);
+		for (.@i = 0; .@i < .@n; .@i++) {
+			explode(.@kv$, .@parts$[.@i], ":");
+			getitem atoi(.@kv$[0]), atoi(.@kv$[1]);
+			callfunc "F_WT_Log", "GRANT", getarg(3), atoi(.@kv$[0]), atoi(.@kv$[1]), 0, 0, getarg(4, "");
+		}
+	}
+	if (getarg(1, 0) > 0 || getarg(2, 0) > 0) {
+		.@c0 = #CASHPOINTS;
+		if (getarg(1, 0) > 0)
+			#CASHPOINTS += getarg(1, 0);
+		if (getarg(2, 0) > 0)
+			Zeny += getarg(2, 0);
+		callfunc "F_WT_Log", "GRANT", getarg(3), 0, 0, #CASHPOINTS - .@c0, getarg(2, 0), getarg(4, "");
+		if (getarg(1, 0) > 0)
+			dispbottom needtr("[겨울 축제] 캐시 포인트 ", "[Winter Festival] Cash Points +") + callfunc("F_InsertComma", getarg(1, 0)) + needtr("을 받았습니다. (현재 ", " received. (now ") + callfunc("F_InsertComma", #CASHPOINTS) + ")";
+	}
+	return;
+}
+
+// 묶음 표시 문자열
+function	script	F_WT_Bundle$	{
+	.@out$ = "";
+	.@b$ = getarg(0);
+	if (.@b$ != "") {
+		explode(.@parts$, .@b$, ",");
+		.@n = getarraysize(.@parts$);
+		for (.@i = 0; .@i < .@n; .@i++) {
+			explode(.@kv$, .@parts$[.@i], ":");
+			.@out$ += ((.@out$ != "") ? ", " : "") + getitemname(atoi(.@kv$[0])) + " x" + .@kv$[1];
+		}
+	}
+	if (getarg(1, 0) > 0)
+		.@out$ += ((.@out$ != "") ? ", " : "") + needtr("캐시 ", "Cash ") + callfunc("F_InsertComma", getarg(1, 0));
+	if (getarg(2, 0) > 0)
+		.@out$ += ((.@out$ != "") ? ", " : "") + callfunc("F_InsertComma", getarg(2, 0)) + needtr(" 제니", " Zeny");
+	return .@out$;
+}
+
+//------------------------------------------------------------
+// 준비 상태 확인 / 기본값 (OnInit)
+//------------------------------------------------------------
+-	script	WinterCore#wt26	-1,{
+	end;
+
+OnInit:
+	// 공동 목표 (G3.1-F01 운영자 승인 2026-12-04: 전체 60000 / 주간 6000). 값이 없을 때만 넣는다.
+	// 이미 있는 값(운영 중 GM 하향 등)은 재시작해도 건드리지 않는다.
+	if (!$NEED_WT_GOAL_TOTAL)
+		$NEED_WT_GOAL_TOTAL = 60000;
+	if (!$NEED_WT_GOAL_WEEK)
+		$NEED_WT_GOAL_WEEK = 6000;
+
+	.@rows = query_sql("SELECT COUNT(*) FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA`=DATABASE() AND `TABLE_NAME` IN ('need_winter_event_log','need_winter_contrib','need_winter_milestone','need_winter_burn','need_winter_boss_day','need_winter_boss_round','need_winter_boss_part','need_chuseok_exchange_limit')", .@found);
+	$NEED_WT_READY = (.@rows > 0 && .@found == 8 && getbattleflag("need_winter_enable") != 0);
+	if (!$NEED_WT_READY)
+		debugmes "[NEED Winter] not ready: tables " + .@found + "/8, need_winter_enable " + getbattleflag("need_winter_enable") + " - winter content stays closed.";
+	if (getbattleflag("need_winter_enable") && $NEED_HALLOWEEN_EVENT_ON)
+		debugmes "[NEED Winter] halloween is still ON: winter stays OFF until @halloweengm off.";
+	if (getbattleflag("need_winter_test_clock"))
+		debugmes "[NEED Winter] TEST CLOCK ENABLED (offset " + $NEED_WT_TEST_OFFSET + " s). Never ship this.";
+	end;
+}

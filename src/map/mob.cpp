@@ -43,6 +43,7 @@
 #include "need_summer_hunt.hpp"
 #include "need_chuseok_hunt.hpp"
 #include "need_halloween.hpp"
+#include "need_winter.hpp"
 #include "need_daily_quest.hpp"
 #include "npc.hpp"
 #include "party.hpp"
@@ -2729,6 +2730,11 @@ void mob_log_damage(mob_data* md, block_list* src, int64 damage, int64 damage_ta
 		return;
 	}
 
+	// NEED Winter Festival 2026 (D-18): the event boss keeps its own damage ledger, because the damage
+	// log above drops its oldest entry after DAMAGELOG_SIZE attackers. Untracked mobs return at once.
+	if (flag != MDLF_SELF)
+		need_winter_boss_log_damage(md, char_id, damage);
+
 	// Check if the character is already in damage log
 	for( auto& entry : md->dmglog ){
 		if( entry.id == char_id && entry.flag == flag ){
@@ -2800,7 +2806,7 @@ void mob_damage(mob_data *md, block_list *src, int32 damage)
  * @param factor: factor which is applied to all multiplicative bonuses and upper bound caps
  * @return Modified drop rate
  */
-int32 mob_getdroprate(block_list *src, std::shared_ptr<s_mob_db> mob, int32 base_rate, int32 drop_modifier, mob_data* md, int32 factor)
+int32 mob_getdroprate(block_list *src, std::shared_ptr<s_mob_db> mob, int32 base_rate, int32 drop_modifier, mob_data* md, int32 factor, const item_data* need_winter_item)
 {
 	int32 drop_rate = base_rate;
 
@@ -2849,7 +2855,11 @@ int32 mob_getdroprate(block_list *src, std::shared_ptr<s_mob_db> mob, int32 base
 
 			cap *= factor;
 
-			drop_rate = (int32)( 0.5 + drop_rate * drop_rate_bonus / 100. );
+			// NEED Winter Festival 2026 (D-10, P-10 A): burning and the event costume multiply INSIDE the
+			// existing rounding; the cap below is unchanged. Only the regular mob drop loop passes the item,
+			// so every other caller (map drops, @mobinfo) keeps factor 1.
+			const double need_winter_factor = need_winter_item != nullptr ? need_winter_drop_factor(sd, *need_winter_item) : 1.0;
+			drop_rate = (int32)( 0.5 + drop_rate * drop_rate_bonus / 100. * need_winter_factor );
 
 			// Now limit the drop rate to never be exceed the cap (default: 90%), unless it is originally above it already.
 			if( drop_rate > cap && base_rate < cap ){
@@ -3086,7 +3096,7 @@ static bool need_world_drop_party_share_item(int32 item_id) {
 /// The party_share_type&1 gate of party_share_loot (no share for non-mob drops) never applies:
 /// a world drop is always a mob drop with an owner.
 /// @return ADDITEM_SUCCESS with recipient set, otherwise the owner's failure code.
-static e_additem_result need_world_drop_party_share_give(party_data& p, map_session_data& sd, item& it, int32 amount, map_session_data*& recipient, int32& candidates, const char*& mode) {
+static e_additem_result need_world_drop_party_share_give(party_data& p, map_session_data& sd, item& it, int32 amount, map_session_data*& recipient, int32& candidates, const char*& mode, e_log_pick_type log_type = LOG_TYPE_SCRIPT) {
 	bool owner_tried = false;
 	e_additem_result owner_flag = ADDITEM_INVALID;
 
@@ -3094,7 +3104,7 @@ static e_additem_result need_world_drop_party_share_give(party_data& p, map_sess
 	candidates = 0;
 
 	auto try_give = [&](map_session_data* psd) -> bool {
-		e_additem_result flag = pc_additem(psd, &it, amount, LOG_TYPE_SCRIPT);
+		e_additem_result flag = pc_additem(psd, &it, amount, log_type);
 
 		if (psd == &sd) {
 			owner_tried = true;
@@ -3160,6 +3170,44 @@ static e_additem_result need_world_drop_party_share_give(party_data& p, map_sess
 		clif_party_show_picker(recipient, &it);
 
 	return ADDITEM_SUCCESS;
+}
+
+/// NEED Winter Festival 2026 (D-04, P-2 A / P-3 A): gives one won event item exactly like a world drop
+/// coin: party Even Share (need_world_drop_party_share_give, same switch, same candidates, the owner
+/// as last resort) when the owner's party uses it, the owner otherwise. Nothing new: no level filter
+/// on the recipient, no redistribution beyond the existing candidate loop, no floor drop.
+/// @return true with recipient set when somebody received it; false = lost (inventory full).
+bool need_world_drop_give_event_item(map_session_data* owner, t_itemid item_id, int32 amount, int32 log_type, map_session_data*& recipient) {
+	recipient = nullptr;
+	if (owner == nullptr || amount <= 0)
+		return false;
+
+	std::shared_ptr<item_data> id = item_db.find(item_id);
+	if (id == nullptr)
+		return false;
+
+	item it = {};
+	it.nameid = item_id;
+	it.identify = 1;
+	it.bound = BOUND_NONE;
+
+	if (battle_config.need_world_drop_party_share_enable != 0 && itemdb_isstackable2(id.get()) && owner->status.party_id != 0) {
+		party_data* p = party_search(owner->status.party_id);
+
+		if (p != nullptr && (p->party.item & 2)) {
+			int32 candidates = 0;
+			const char* mode = "none";
+			if (need_world_drop_party_share_give(*p, *owner, it, amount, recipient, candidates, mode, static_cast<e_log_pick_type>(log_type)) == ADDITEM_SUCCESS)
+				return true;
+			recipient = nullptr;
+			return false;
+		}
+	}
+
+	if (pc_additem(owner, &it, amount, static_cast<e_log_pick_type>(log_type)) != ADDITEM_SUCCESS)
+		return false;
+	recipient = owner;
+	return true;
 }
 
 static bool need_world_drop_give_item(const need_world_drop_owner& owner, mob_data *md, int32 item_id, int32 amount, const char *tier, int32 final_rate, int32 roll) {
@@ -3314,6 +3362,13 @@ static void need_world_drop_on_kill(const need_world_drop_owner& owner, mob_data
 
 	// NEED: 옛 글래스트 헤임 하드 반복 소환 구더기(3142)는 커스텀 월드 드랍에서 제외합니다.
 	// 일반 mob_db 드랍/경험치/퀘스트 처리는 그대로 유지되고 NeedWorldDrop만 건너뜁니다.
+	// NEED Winter Festival 2026: the event boss instance gives no world drop (D-17: no farming through
+	// the event boss or its slaves). Outside that instance nothing changes.
+	if (need_winter_is_boss_map(md->m)) {
+		need_world_drop_debug_log(owner, md, "none", 0, 0, 0, 0, 0, -1, 0, 0, "skip", "winter_boss_map");
+		return;
+	}
+
 	if (md->mob_id == 3142) {
 		need_world_drop_debug_log(owner, md, "none", 0, 0, 0, 0, 0, -1, 0, 0, "skip", "mob_id_excluded");
 		return;
@@ -3835,7 +3890,7 @@ int32 mob_dead(mob_data *md, block_list *src, int32 type)
 			if (it == nullptr)
 				continue;
 
-			drop_rate = mob_getdroprate(src, md->db, entry->rate, drop_modifier, md);
+			drop_rate = mob_getdroprate(src, md->db, entry->rate, drop_modifier, md, 1, it.get());
 
 			// attempt to drop the item
 			if (rnd() % 10000 >= drop_rate)
@@ -4145,6 +4200,9 @@ int32 mob_dead(mob_data *md, block_list *src, int32 type)
 
 		if (need_summer_highest_damage_sd != nullptr && src != nullptr && !md->state.npc_killmonster)
 			need_halloween_hunt_on_kill(need_summer_highest_damage_sd, md, type);
+
+		if (need_summer_highest_damage_sd != nullptr && src != nullptr && !md->state.npc_killmonster)
+			need_winter_hunt_on_kill(need_summer_highest_damage_sd, md, type);
 
 		if (need_summer_highest_damage_sd != nullptr && src != nullptr && !md->state.npc_killmonster)
 			need_daily_quest_on_kill(need_summer_highest_damage_sd, md, type);

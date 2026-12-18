@@ -663,7 +663,10 @@ void mob_add_spawn(uint16 mob_id, const struct spawn_info& new_spawn);
 const std::vector<spawn_info> mob_get_spawns(uint16 mob_id);
 bool mob_has_spawn(uint16 mob_id);
 
-int32 mob_getdroprate(block_list *src, std::shared_ptr<s_mob_db> mob, int32 base_rate, int32 drop_modifier, mob_data* md = nullptr, int32 factor = 1);
+struct item_data; // NEED Winter Festival 2026: mob_getdroprate need_winter_item
+int32 mob_getdroprate(block_list *src, std::shared_ptr<s_mob_db> mob, int32 base_rate, int32 drop_modifier, mob_data* md = nullptr, int32 factor = 1, const item_data* need_winter_item = nullptr);
+/// NEED Winter Festival 2026: one event item given like a world drop coin (party Even Share or the owner).
+bool need_world_drop_give_event_item(map_session_data* owner, t_itemid item_id, int32 amount, int32 log_type, map_session_data*& recipient);
 
 // MvP Tomb System
 int32 mvptomb_setdelayspawn(npc_data *nd);

@@ -44,6 +44,12 @@ BUILDIN_DEF(clearmapskillunits, "s"),
 // NEED 2026 halloween event: jack game reward and Jack's Candy (6532) through the shared daily ledger.
 BUILDIN_DEF(needhalloweenjack,"i"),
 BUILDIN_DEF(needhalloweencandy,""),
+// NEED Winter Festival 2026: event clock / phase and the event boss damage ledger.
+BUILDIN_DEF(needwinterclock,"i"),
+BUILDIN_DEF(needwinterboss,"ii"),
+#ifdef NEED_WINTER_TEST_BUILD
+BUILDIN_DEF(needwinterdroptest,"iiii"),
+#endif
 BUILDIN_DEF(needeventhub_refresh,"?"),
 
 // NEED daily quest (phase 1): status / accept / re-accept / submit.

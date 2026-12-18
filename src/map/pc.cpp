@@ -2,6 +2,7 @@
 // For more information, see LICENCE in the main folder
 
 #include "pc.hpp"
+#include "need_winter.hpp"
 
 #include <algorithm>
 #include <array>
@@ -8821,6 +8822,10 @@ static void pc_calcexp(map_session_data *sd, t_exp *base_exp, t_exp *job_exp, bl
 		t_exp exp = (t_exp)(*job_exp + ((double)*job_exp * ((bonus + vip_bonus_job) / 100.)));
 		*job_exp = cap_value(exp, 1, MAX_EXP);
 	}
+
+	// NEED Winter Festival 2026 (D-10, D-22): burning multiplies the final monster kill EXP once per
+	// receiver (party_exp_share calls this per member). Quest, NPC and item EXP have no monster src.
+	need_winter_apply_exp(sd, src, base_exp, job_exp);
 
 	return;
 }

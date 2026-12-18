@@ -1102,6 +1102,81 @@ BUILDIN_FUNC(needhalloweencandy)
 	return SCRIPT_CMD_SUCCESS;
 }
 
+// NEED Winter Festival 2026: the event clock and phase seen by C++ (one source for scripts and drops).
+// needwinterclock(0) epoch now (test clock offset only when need_winter_test_clock is on)
+// needwinterclock(1) phase 0 OFF / 1 PRE / 2 ACTIVE / 3 CLAIM_ONLY / 4 CLOSED
+// needwinterclock(2) 1 inside the Christmas or New Year special period, else 0
+BUILDIN_FUNC(needwinterclock)
+{
+	const int64 now = need_winter_now();
+
+	switch (script_getnum(st, 2)) {
+		case 0:
+			script_pushint(st, now);
+			break;
+		case 1:
+			script_pushint(st, need_winter_phase(now));
+			break;
+		case 2:
+			script_pushint(st, need_winter_special_period(now) ? 1 : 0);
+			break;
+		default:
+			script_pushint(st, -1);
+			break;
+	}
+	return SCRIPT_CMD_SUCCESS;
+}
+
+// NEED Winter Festival 2026 (D-18): event boss damage ledger.
+// needwinterboss(<gid>, 0) start tracking, 1 copy the rows, 2 stop and forget.
+// Mode 1 fills $@wt_cid[], $@wt_dmg[], $@wt_act[] (active seconds in 5 s buckets) and $@wt_secs
+// (seconds since tracking started) and returns the row count, -1 when the gid is not tracked.
+BUILDIN_FUNC(needwinterboss)
+{
+	const int32 gid = script_getnum(st, 2);
+	const int32 mode = script_getnum(st, 3);
+	std::vector<s_need_winter_boss_row> rows;
+	int32 seconds = 0;
+	const int32 result = need_winter_boss_ledger(gid, mode, rows, seconds);
+
+	if (mode == 1 && result >= 0) {
+		const char* names[] = { "$@wt_cid", "$@wt_dmg", "$@wt_act" };
+		for (const char* name : names)
+			mapreg_setreg(reference_uid(add_str(name), 0), 0);
+		for (size_t i = 0; i < rows.size(); i++) {
+			mapreg_setreg(reference_uid(add_str("$@wt_cid"), static_cast<uint32>(i)), rows[i].char_id);
+			mapreg_setreg(reference_uid(add_str("$@wt_dmg"), static_cast<uint32>(i)), rows[i].damage);
+			mapreg_setreg(reference_uid(add_str("$@wt_act"), static_cast<uint32>(i)), rows[i].active_seconds);
+		}
+		mapreg_setreg(add_str("$@wt_secs"), seconds);
+	}
+	script_pushint(st, result);
+	return SCRIPT_CMD_SUCCESS;
+}
+
+#ifdef NEED_WINTER_TEST_BUILD
+// NEED Winter Festival 2026 G3 (A14): TEST BUILD ONLY, never compiled into a release build.
+// needwinterdroptest(<mob_id>, <base_rate>, <item_id>, <winter 0|1>) -> mob_getdroprate for the attached
+// player (1/10000), -1 on bad input. md = nullptr (no size influence) and drop_modifier 100 (no renewal
+// level penalty), so the result is exactly: player bonus rounding x winter factor, then the existing caps.
+BUILDIN_FUNC(needwinterdroptest)
+{
+	map_session_data* sd = nullptr;
+	if (!script_rid2sd(sd)) {
+		script_pushint(st, -1);
+		return SCRIPT_CMD_SUCCESS;
+	}
+	std::shared_ptr<s_mob_db> mob = mob_db.find(script_getnum(st, 2));
+	std::shared_ptr<item_data> it = item_db.find(script_getnum(st, 4));
+	if (mob == nullptr || it == nullptr) {
+		script_pushint(st, -1);
+		return SCRIPT_CMD_SUCCESS;
+	}
+	script_pushint(st, mob_getdroprate(sd, mob, script_getnum(st, 3), 100, nullptr, 1, script_getnum(st, 5) ? it.get() : nullptr));
+	return SCRIPT_CMD_SUCCESS;
+}
+#endif
+
 // NEED Event Hub: resend the Event button state (clif_need_eventhub_state) after the script
 // changed $NEED_EVHUB_ON (F_NEED_EventHub_Update in need_event_hub.txt).
 // needeventhub_refresh()  -> the attached player only, returns 1 (0 without a player)

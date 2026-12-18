@@ -1,0 +1,393 @@
+//============================================================
+// NEED 2026 겨울 축제 - 산타 선물 배달 (미니게임 D-19 B / P-7 B)
+//============================================================
+//= 할로윈 잭 잡기(need_halloween.txt) 구조를 그대로 쓴다: 개인 인스턴스 + duplicate 슬롯 + 캐릭터 타이머.
+//= 개인 인스턴스 '겨울 선물 배달' (db/import/instance_db.yml Id 1033), 기반 맵 xmas_dun01 (NoNpc, 몹 스폰은 복사 안 됨).
+//=   NoMapFlag 는 쓰지 않는다 (처음 쓰는 슬롯에 setmapflag 하면 맵서버가 죽는다). removemapflag / setmapflag 만.
+//= 규칙: 180초, 배달 점수 15 이상 성공. 선물 일반 1 / 황금 3 (10%). 동시 10개, 주운 자리는 2초 뒤 새 선물.
+//=   최대 3개까지 들고 썰매(173,112)에 가져가면 그 점수가 배달 점수가 된다.
+//=   줍기는 선물과 2칸 이내, 배달은 썰매와 3칸 이내에서만 (멀리서 클릭 무효).
+//=   선물 구역 A x199~221 y45~67 / B x195~209 y73~87, 시작 160,100 (서버 맵캐시 셀 BFS 검증, 조사 보고).
+//= 고정 이동: 스크립트 @speed 151 (151ms/셀, 기본 150 이면 잠금이 걸리지 않아 151). 장비/버프는 그대로 두고 속도만 잠근다.
+//=   잠금은 로그아웃 때 서버가 풀고, 정상 종료 / 포기 / 실패 때 @speed -1 로 푼다. 값은 G3 승인값 (180초 / 15점 / 151ms, G3.1 변경 없음).
+//=   setpcblock 공격 / 스킬 / 아이템 사용 / 장비 교체 / @명령어. 채팅과 포기는 허용.
+//= 보상: 코인 10 / 장식 5, 계정 + IP 하루 1회(가족 예외). 실패 / 포기 / 접속 종료는 기록 없음 -> 재도전.
+//=   일일 키는 시작 시각의 겨울 논리일. 1/30 04:00 이전에 시작한 판은 180초 안 성공이면 지급(D-20), 이후 새 입장 불가.
+//=
+//= 상태 (캐릭터 임시 변수)
+//=   @WM_STATE 0 없음 / 1 진행 / 2 성공 처리 대기    @WM_IID / @WM_MAP$
+//=   @WM_NPCS$[0..9] 선물 슬롯 NPC   @WM_ON[] 보임   @WM_GOLD[] 황금   @WM_RESP[] 다시 뜰 시각(ms)
+//=   @WM_SLEIGH$ 썰매 NPC   @WM_CARRY 들고 있는 수   @WM_CARRYPT 들고 있는 점수   @WM_SCORE 배달 점수
+//=   @WM_START / @WM_END (겨울 시계)   @WM_DAY 시작 시각의 논리일
+//============================================================
+
+function	script	F_WT_MiniLeft$	{
+	.@left = @WM_END - needwinterclock(0);
+	if (.@left < 0)
+		.@left = 0;
+	return (.@left / 60) + ":" + ((.@left % 60 < 10) ? "0" : "") + (.@left % 60);
+}
+
+// 슬롯 하나를 새 자리에 띄운다. getarg(0) 슬롯
+function	script	F_WT_MiniSpawn	{
+	.@slot = getarg(0);
+	.@map$ = @WM_MAP$;
+	.@npc$ = @WM_NPCS$[.@slot];
+	if (.@map$ == "" || .@npc$ == "")
+		return 0;
+	.@found = 0;
+	for (.@i = 0; .@i < 120 && !.@found; .@i++) {
+		if (rand(100) < 60) {
+			.@x = rand(199, 221); .@y = rand(45, 67);
+		}
+		else {
+			.@x = rand(195, 209); .@y = rand(73, 87);
+		}
+		if (!checkcell(.@map$, .@x, .@y, cell_chkpass))
+			continue;
+		.@dup = 0;
+		for (.@k = 0; .@k < 10; .@k++) {
+			if (.@k == .@slot || !@WM_ON[.@k])
+				continue;
+			getmapxy(.@om$, .@ox, .@oy, BL_NPC, @WM_NPCS$[.@k]);
+			if (.@ox == .@x && .@oy == .@y)
+				.@dup = 1;
+		}
+		if (!.@dup)
+			.@found = 1;
+	}
+	if (!.@found)
+		return 0;
+	.@gold = (rand(100) < 10) ? 1 : 0;
+	@WM_GOLD[.@slot] = .@gold;
+	if (.@gold) {
+		setnpcdisplay .@npc$, "황금 선물", 4_TREASURE_BOX;
+		setnpcnameen "Golden Gift", .@npc$;
+	}
+	else {
+		setnpcdisplay .@npc$, "선물 상자", 4_WOODBOX;
+		setnpcnameen "Gift Box", .@npc$;
+	}
+	movenpc .@npc$, .@x, .@y;
+	if (!@WM_ON[.@slot]) {
+		enablenpc .@npc$;
+		@WM_ON[.@slot] = 1;
+	}
+	@WM_RESP[.@slot] = 0;
+	return 1;
+}
+
+// 정리. 인스턴스 안 NPC 스크립트 실행 중에는 부르지 않는다 (컨트롤러 이벤트에서만).
+function	script	F_WT_MiniCleanup	{
+	deltimer "WinterMini#wt26ctl::OnTick";
+	deltimer "WinterMini#wt26ctl::OnWarn60";
+	deltimer "WinterMini#wt26ctl::OnWarn30";
+	deltimer "WinterMini#wt26ctl::OnTimeUp";
+	deltimer "WinterMini#wt26ctl::OnFinish";
+	deltimer "WinterMini#wt26ctl::OnGiveUp";
+	.@iid = @WM_IID;
+	.@map$ = @WM_MAP$;
+	@WM_STATE = 0; @WM_IID = 0; @WM_MAP$ = ""; @WM_SLEIGH$ = "";
+	deletearray @WM_NPCS$; deletearray @WM_ON; deletearray @WM_GOLD; deletearray @WM_RESP;
+	@WM_CARRY = 0; @WM_CARRYPT = 0; @WM_SCORE = 0;
+	setpcblock PCBLOCK_ATTACK|PCBLOCK_SKILL|PCBLOCK_USEITEM|PCBLOCK_EQUIP|PCBLOCK_COMMANDS, false;
+	atcommand "@speed -1";
+	if (.@map$ != "" && strcharinfo(3) == .@map$)
+		warp "xmas", 150, 138;
+	if (.@iid > 0)
+		instance_destroy .@iid;
+	return;
+}
+
+// 선물 템플릿 (인스턴스에 duplicate 로만)
+-	script	WinterGift#wt26tpl	-1,{
+	.@me$ = strnpcinfo(3);
+	if (@WM_STATE != 1 || strcharinfo(3) != strnpcinfo(4) || instance_id(IM_CHAR) != @WM_IID)
+		end;
+	.@slot = -1;
+	for (.@k = 0; .@k < 10; .@k++)
+		if (@WM_NPCS$[.@k] == .@me$ && @WM_ON[.@k])
+			.@slot = .@k;
+	if (.@slot < 0)
+		end;
+	if (needwinterclock(0) > @WM_END) {
+		dispbottom needtr("[선물 배달] 시간이 다 되었습니다.", "[Gift Delivery] Time is up."), 0xFF6600;
+		end;
+	}
+	getmapxy(.@pm$, .@px, .@py, BL_PC);
+	getmapxy(.@nm$, .@nx, .@ny, BL_NPC, .@me$);
+	if (distance(.@px, .@py, .@nx, .@ny) > 2) {
+		dispbottom needtr("[선물 배달] 선물 가까이(2칸 이내) 가서 주우세요.", "[Gift Delivery] Walk next to the gift (within 2 cells) to pick it up."), 0xFF9966;
+		end;
+	}
+	if (@WM_CARRY >= 3) {
+		dispbottom needtr("[선물 배달] 더 들 수 없어요! 썰매에 먼저 배달하세요. (최대 3개)", "[Gift Delivery] Your hands are full! Deliver to the sleigh first. (max 3)"), 0xFF9966;
+		end;
+	}
+	.@pt = (@WM_GOLD[.@slot]) ? 3 : 1;
+	@WM_CARRY++;
+	@WM_CARRYPT += .@pt;
+	@WM_ON[.@slot] = 0;
+	@WM_GOLD[.@slot] = 0;
+	disablenpc .@me$;
+	@WM_RESP[.@slot] = gettimetick(0) + 2000;
+	dispbottom needtr("[선물 배달] ", "[Gift Delivery] ") + ((.@pt == 3) ? needtr("황금 선물! +3", "Golden gift! +3") : needtr("선물 +1", "Gift +1")) + needtr(" / 들고 있는 선물 ", " / carrying ") + @WM_CARRY + "/3 (" + @WM_CARRYPT + needtr("점) / 배달 ", " pts) / delivered ") + @WM_SCORE + "/15 / " + callfunc("F_WT_MiniLeft$"), 0xFFCC33;
+	end;
+}
+
+// 썰매 템플릿 (배달 / 포기)
+-	script	WinterSleigh#wt26tpl	-1,{
+	if (@WM_STATE != 1 || strcharinfo(3) != strnpcinfo(4) || instance_id(IM_CHAR) != @WM_IID)
+		end;
+	getmapxy(.@pm$, .@px, .@py, BL_PC);
+	getmapxy(.@nm$, .@nx, .@ny, BL_NPC, strnpcinfo(3));
+	if (@WM_CARRY > 0 && needwinterclock(0) <= @WM_END && distance(.@px, .@py, .@nx, .@ny) <= 3) {
+		@WM_SCORE += @WM_CARRYPT;
+		dispbottom needtr("[선물 배달] 배달 완료! +", "[Gift Delivery] Delivered! +") + @WM_CARRYPT + needtr(" (배달 점수 ", " (score ") + @WM_SCORE + " / 15, " + callfunc("F_WT_MiniLeft$") + ")", 0x66CCFF;
+		@WM_CARRY = 0;
+		@WM_CARRYPT = 0;
+		specialeffect EF_ANGEL2, AREA, strnpcinfo(3);
+		if (@WM_SCORE >= 15) {
+			@WM_STATE = 2;
+			deltimer "WinterMini#wt26ctl::OnFinish";
+			addtimer 100, "WinterMini#wt26ctl::OnFinish";
+		}
+		end;
+	}
+	if (@WM_CARRY > 0 && distance(.@px, .@py, .@nx, .@ny) > 3) {
+		dispbottom needtr("[선물 배달] 썰매 가까이(3칸 이내) 와서 배달하세요.", "[Gift Delivery] Come next to the sleigh (within 3 cells) to deliver."), 0xFF9966;
+		end;
+	}
+	mes needtr("[산타의 썰매]", "[Santa's Sleigh]");
+	mes needtr("배달 점수 ", "Score ") + @WM_SCORE + " / 15 (" + callfunc("F_WT_MiniLeft$") + ")";
+	mes needtr("선물을 주워(최대 3개) 여기로 가져오세요.", "Pick up gifts (up to 3) and bring them here.");
+	next;
+	if (select(needtr("계속하기", "Keep going"), needtr("포기하고 나가기", "Give up and leave")) == 1)
+		close;
+	close2;
+	if (@WM_STATE == 1) {
+		deltimer "WinterMini#wt26ctl::OnGiveUp";
+		addtimer 100, "WinterMini#wt26ctl::OnGiveUp";
+	}
+	end;
+}
+
+-	script	WinterMini#wt26ctl	-1,{
+	end;
+
+// 0.5초마다: 주운 자리의 2초 뒤 재생성
+OnTick:
+	if (@WM_STATE != 1)
+		end;
+	.@ms = gettimetick(0);
+	for (.@k = 0; .@k < 10; .@k++)
+		if (!@WM_ON[.@k] && @WM_RESP[.@k] > 0 && @WM_RESP[.@k] <= .@ms)
+			callfunc "F_WT_MiniSpawn", .@k;
+	addtimer 500, strnpcinfo(3) + "::OnTick";
+	end;
+
+OnWarn60:
+	if (@WM_STATE == 1)
+		dispbottom needtr("[선물 배달] 남은 시간 1분! 배달 점수 ", "[Gift Delivery] 1 minute left! Score ") + @WM_SCORE + " / 15", 0xFF6600;
+	end;
+
+OnWarn30:
+	if (@WM_STATE == 1)
+		dispbottom needtr("[선물 배달] 남은 시간 30초! 배달 점수 ", "[Gift Delivery] 30 seconds left! Score ") + @WM_SCORE + " / 15", 0xFF6600;
+	end;
+
+OnTimeUp:
+	if (@WM_STATE != 1)
+		end;
+	.@s = @WM_SCORE;
+	callfunc "F_WT_MiniCleanup";
+	callfunc "F_WT_Log", "FAIL", "MINI", 0, 0, 0, 0, "D" + @WM_DAY, "timeup score=" + .@s;
+	dispbottom needtr("[선물 배달] 시간 초과! ", "[Gift Delivery] Time's up! ") + .@s + needtr(" / 15점. 기록이 남지 않아 다시 도전할 수 있어요.", " / 15. Nothing was recorded, so you can try again."), 0xFF6600;
+	end;
+
+OnGiveUp:
+	if (@WM_STATE != 1)
+		end;
+	.@s = @WM_SCORE;
+	callfunc "F_WT_MiniCleanup";
+	callfunc "F_WT_Log", "FAIL", "MINI", 0, 0, 0, 0, "D" + @WM_DAY, "giveup score=" + .@s;
+	dispbottom needtr("[선물 배달] 포기했어요. 기록이 남지 않아 다시 도전할 수 있어요.", "[Gift Delivery] You gave up. Nothing was recorded, so you can try again."), 0xFF6600;
+	end;
+
+// 성공: 내보낸 뒤 시작 시각의 일일 키로 계정 + IP 한도를 예약하고 지급
+OnFinish:
+	if (@WM_STATE != 2)
+		end;
+	.@day = @WM_DAY;
+	.@sec = needwinterclock(0) - @WM_START;
+	.@late = (needwinterclock(0) > @WM_END + 5);
+	callfunc "F_WT_MiniCleanup";
+	dispbottom needtr("[선물 배달] 성공! ", "[Gift Delivery] Success! ") + .@sec + needtr("초", " sec"), 0x00CC66;
+	// 시작 때 ACTIVE 였던 판만 들어온다. 성공 처리 시각이 180초(+5초 여유)를 넘었거나 겨울이 완전히 끝났으면 지급 안 함.
+	if (.@late || needwinterclock(1) == 4 || needwinterclock(1) == 0 || callfunc("F_WT_Halted", "MINI")) {
+		callfunc "F_WT_Log", "REFUSE", "MINI", 0, 0, 0, 0, "D" + .@day, "late=" + .@late + " phase=" + needwinterclock(1);
+		dispbottom needtr("[선물 배달] 지금은 보상을 줄 수 없어요. (기록 없음)", "[Gift Delivery] No reward can be given now. (Nothing was recorded.)"), 0xFF6600;
+		end;
+	}
+	.@b$ = callfunc("F_WT_Coin") + ":10," + callfunc("F_WT_Orn") + ":5";
+	.@why$ = callfunc("F_WT_CanGive$", .@b$, 0, 0);
+	if (.@why$ != "") {
+		dispbottom needtr("[선물 배달] 소지품 칸이 부족해 보상을 받지 못했어요. 정리 후 다시 도전하세요. (기록 없음)", "[Gift Delivery] No inventory space for the reward. Make room and try again. (Nothing was recorded.)"), 0xFF6600;
+		end;
+	}
+	.@r = callfunc("F_WT_LimitTake", "MINI", .@day, 1, 1);
+	if (.@r != 1) {
+		callfunc "F_WT_Log", "REFUSE", "MINI", 0, 0, 0, 0, "D" + .@day, "limit=" + .@r;
+		if (.@r == 0)
+			dispbottom needtr("[선물 배달] 이 계정은 오늘 이미 보상을 받았어요.", "[Gift Delivery] This account was already rewarded today."), 0xFF6600;
+		else if (.@r == -5)
+			dispbottom needtr("[선물 배달] 같은 접속 IP 에서 오늘 이미 보상을 받았어요.", "[Gift Delivery] Your connection IP was already rewarded today."), 0xFF6600;
+		else
+			dispbottom needtr("[선물 배달] 기록을 확인하지 못해 지급하지 않았어요. 잠시 후 다시 해 주세요.", "[Gift Delivery] The records could not be checked, so nothing was given. Please try again shortly."), 0xFF0000;
+		end;
+	}
+	callfunc "F_WT_GiveBundle", .@b$, 0, 0, "MINI", "D" + .@day;
+	dispbottom needtr("[선물 배달] 겨울 축제 코인 10개, 크리스마스 장식 5개를 받았어요! 내일 04:00 이후 다시 도전하세요.", "[Gift Delivery] You received 10 Winter Festival Coins and 5 Christmas Ornaments! Come back after 04:00 tomorrow."), 0x00CC66;
+	end;
+}
+
+// 입장 (산타 포링 NPC / Event Hub)
+function	script	F_WT_MiniTalk	{
+	.@n$ = needtr("[산타 포링]", "[Santa Poring]");
+	mes .@n$;
+	.@r = callfunc("F_WT_Open", "MINI");
+	if (.@r != 1) {
+		callfunc "F_WT_ClosedMes", .@r;
+		if (.@r == 0 && needwinterclock(1) == 3)
+			mes needtr("^999999선물 배달은 2027-01-30 04:00 에 끝났어요.^000000", "^999999Gift Delivery ended on 2027-01-30 04:00 KST.^000000");
+		close;
+	}
+	.@day = callfunc("F_WT_Day");
+	.@left = callfunc("F_WT_LimitLeft", "MINI", .@day, 1);
+	if (.@left < 0) {
+		callfunc "F_WT_LimitMes", -4;
+		close;
+	}
+	if (.@left == 0) {
+		mes needtr("오늘 배달은 벌써 끝냈어! 정말 고마워.", "You already finished today's delivery! Thank you.");
+		mes needtr("^FF0000이 계정 또는 같은 접속 IP 는 오늘 보상을 받았어.^000000", "^FF0000This account or your connection IP was already rewarded today.^000000");
+		mes needtr("내일 ^0055FF04:00^000000 이후에 다시 와 줘.", "Come back after ^0055FF04:00^000000 tomorrow.");
+		close;
+	}
+	mes needtr("포링 포링! 산타 할아버지 선물 배달을 도와줄래?", "Poring poring! Will you help deliver Santa's gifts?");
+	mes needtr("^0055FF3분^000000 안에 선물을 썰매로 날라 ^0055FF15점^000000 을 채우면 성공!", "Carry gifts to the sleigh and reach ^0055FF15 points^000000 within ^0055FF3 minutes^000000!");
+	mes needtr("성공하면 ^0055FF코인 10 + 장식 5^000000 (하루 1번)", "Success: ^0055FF10 coins + 5 ornaments^000000 (once a day)");
+	next;
+	switch (select(needtr("배달하러 가기", "Start delivering"), needtr("규칙 듣기", "Hear the rules"), needtr("그만두기", "Maybe later"))) {
+	case 2:
+		mes .@n$;
+		mes needtr("- 혼자 들어가는 ^0055FF개인 배달 창고^000000야.", "- It's your ^0055FFown private warehouse^000000.");
+		mes needtr("- 선물 ^0055FF+1^000000, 가끔(10%) ^FFAA00황금 선물 +3^000000.", "- Gift ^0055FF+1^000000, rare (10%) ^FFAA00Golden Gift +3^000000.");
+		mes needtr("- 선물 옆(2칸)에서 클릭해 줍고, 최대 3개까지 들 수 있어.", "- Click a gift within 2 cells to pick it up. Carry up to 3.");
+		mes needtr("- 썰매 옆(3칸)에서 클릭하면 배달! 들고 있던 점수가 쌓여.", "- Click the sleigh within 3 cells to deliver. Your carried points are added.");
+		mes needtr("- 이동 속도는 모두 같게 고정돼. 공격 / 스킬 / 아이템 / 장비 교체 / 명령어는 못 써.", "- Everyone walks at the same fixed speed. No attacks, skills, items, gear changes or commands.");
+		next;
+		mes .@n$;
+		mes needtr("- ^FF0000계정 1개 + 접속 IP 1개 기준 하루 1번^000000 (04:00 초기화)", "- ^FF0000Once a day per account and per connection IP^000000 (resets 04:00 KST)");
+		mes needtr("  ^999999운영자가 승인한 가족 계정은 계정당 하루 1번^000000", "  ^999999Approved family accounts: once a day per account^000000");
+		mes needtr("- 시간 초과 / 포기 / 접속 종료는 기록이 남지 않아 다시 할 수 있어.", "- Time over, giving up or disconnecting records nothing: retry anytime.");
+		close;
+	case 3:
+		mes .@n$;
+		mes needtr("또 와 줘!", "Come again!");
+		close;
+	}
+	if (callfunc("F_WT_Open", "MINI") != 1 || callfunc("F_WT_LimitLeft", "MINI", callfunc("F_WT_Day"), 1) != 1) {
+		mes .@n$;
+		mes needtr("^FF0000지금은 들어갈 수 없어.^000000", "^FF0000You can't enter right now.^000000");
+		close;
+	}
+	if (@WM_STATE) {
+		mes .@n$;
+		mes needtr("이미 배달 중이잖아!", "You're already delivering!");
+		close;
+	}
+	.@old = instance_id(IM_CHAR);
+	if (.@old > 0) {
+		if (instance_mapname("xmas_dun01", .@old) == "") {
+			mes .@n$;
+			mes needtr("^FF0000이미 진행 중인 개인 던전이 있어서 들어갈 수 없어.^000000", "^FF0000You already have a personal dungeon in progress.^000000");
+			close;
+		}
+		instance_destroy .@old;
+	}
+	.@iid = instance_create("겨울 선물 배달", IM_CHAR);
+	if (.@iid <= 0) {
+		mes .@n$;
+		mes needtr("^FF0000창고를 열지 못했어. 잠시 후 다시 해 줘.^000000", "^FF0000I couldn't open the warehouse. Please try again shortly.^000000") + " (" + .@iid + ")";
+		close;
+	}
+	.@map$ = instance_mapname("xmas_dun01", .@iid);
+	removemapflag .@map$, mf_pvp;
+	removemapflag .@map$, mf_gvg;
+	removemapflag .@map$, mf_battleground;
+	setmapflag .@map$, mf_nosave;
+	setmapflag .@map$, mf_noteleport;
+	setmapflag .@map$, mf_noreturn;
+	setmapflag .@map$, mf_nomemo;
+	setmapflag .@map$, mf_nowarp;
+	setmapflag .@map$, mf_nowarpto;
+	setmapflag .@map$, mf_nobranch;
+	setmapflag .@map$, mf_noicewall;
+	setmapflag .@map$, mf_nodrop;
+	setmapflag .@map$, mf_novending;
+	setmapflag .@map$, mf_nochat;
+	setmapflag .@map$, mf_nopenalty;
+	setmapflag .@map$, mf_noskill;
+	setmapflag .@map$, mf_nomobloot;
+	setmapflag .@map$, mf_nomvploot;
+	setmapflag .@map$, mf_nobaseexp;
+	setmapflag .@map$, mf_nojobexp;
+	for (.@k = 0; .@k < 10; .@k++) {
+		.@npcs$[.@k] = duplicate("WinterGift#wt26tpl", .@map$, 205, 60, "선물 상자", 4_WOODBOX, 4);
+		if (.@npcs$[.@k] == "") {
+			instance_destroy .@iid;
+			mes .@n$;
+			mes needtr("^FF0000선물이 없어졌어. 잠시 후 다시 해 줘.^000000", "^FF0000The gifts went missing. Please try again shortly.^000000");
+			close;
+		}
+		disablenpc .@npcs$[.@k];
+	}
+	.@sl$ = duplicate("WinterSleigh#wt26tpl", .@map$, 173, 112, "산타의 썰매", 4_M_SANTA, 4);
+	if (.@sl$ == "") {
+		instance_destroy .@iid;
+		mes .@n$;
+		mes needtr("^FF0000썰매가 없어졌어. 잠시 후 다시 해 줘.^000000", "^FF0000The sleigh went missing. Please try again shortly.^000000");
+		close;
+	}
+	setnpcnameen "Santa's Sleigh", .@sl$;
+	@WM_IID = .@iid;
+	@WM_MAP$ = .@map$;
+	@WM_SLEIGH$ = .@sl$;
+	copyarray @WM_NPCS$[0], .@npcs$[0], 10;
+	deletearray @WM_ON; deletearray @WM_GOLD; deletearray @WM_RESP;
+	@WM_CARRY = 0; @WM_CARRYPT = 0; @WM_SCORE = 0;
+	mes .@n$;
+	mes needtr("좋아, 출발! 3분 안에 15점!", "Alright, go! 15 points in 3 minutes!");
+	close2;
+	if (instance_enter("겨울 선물 배달", 160, 100, getcharid(0), .@iid) != IE_OK) {
+		callfunc "F_WT_MiniCleanup";
+		dispbottom needtr("[선물 배달] 입장하지 못했어요. 잠시 후 다시 해 주세요.", "[Gift Delivery] Could not enter. Please try again shortly."), 0xFF0000;
+		end;
+	}
+	setpcblock PCBLOCK_ATTACK|PCBLOCK_SKILL|PCBLOCK_USEITEM|PCBLOCK_EQUIP|PCBLOCK_COMMANDS, true;
+	atcommand "@speed 151";
+	@WM_START = needwinterclock(0);
+	@WM_END = @WM_START + 180;
+	@WM_DAY = callfunc("F_WT_Day", @WM_START);
+	@WM_STATE = 1;
+	for (.@k = 0; .@k < 10; .@k++)
+		callfunc "F_WT_MiniSpawn", .@k;
+	addtimer 500, "WinterMini#wt26ctl::OnTick";
+	addtimer 120000, "WinterMini#wt26ctl::OnWarn60";
+	addtimer 150000, "WinterMini#wt26ctl::OnWarn30";
+	addtimer 180000, "WinterMini#wt26ctl::OnTimeUp";
+	callfunc "F_WT_Log", "START", "MINI", 0, 0, 0, 0, "D" + @WM_DAY, "";
+	dispbottom needtr("[선물 배달] 시작! 동쪽 창고의 선물을 주워 썰매로! 3분 안에 15점!", "[Gift Delivery] Start! Grab gifts in the east storeroom and bring them to the sleigh! 15 pts in 3 min!"), 0xFFA500;
+	end;
+}
