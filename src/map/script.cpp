@@ -8862,6 +8862,25 @@ BUILDIN_FUNC(delitem2)
 	return SCRIPT_CMD_FAILURE;
 }
 
+/// Return a stable identity for loose equipment, without truncating uint64 IDs.
+BUILDIN_FUNC(getlooseitemuid) {
+	map_session_data* sd;
+	if (!script_rid2sd(sd))
+		return SCRIPT_CMD_FAILURE;
+
+	int32 idx = script_getnum(st, 2);
+	if (idx >= 0 && idx < MAX_INVENTORY) {
+		const auto& it = sd->inventory.u.items_inventory[idx];
+		if (it.nameid && it.unique_id && !it.equip && !it.equipSwitch) {
+			const auto uid = std::to_string(it.unique_id);
+			script_pushstrcopy(st, uid.c_str());
+			return SCRIPT_CMD_SUCCESS;
+		}
+	}
+	script_pushconststr(st, "");
+	return SCRIPT_CMD_SUCCESS;
+}
+
 /// Deletes items from the target/attached player at given index.
 /// delitemidx <index>{,<amount>{,<char id>}};
 BUILDIN_FUNC(delitemidx) {
@@ -29578,6 +29597,7 @@ struct script_function buildin_func[] = {
 	BUILDIN_DEF2(delitem2,"storagedelitem2","viiiiiiii?"),
 	BUILDIN_DEF2(delitem2,"guildstoragedelitem2","viiiiiiii?"),
 	BUILDIN_DEF2(delitem2,"cartdelitem2","viiiiiiii?"),
+	BUILDIN_DEF(getlooseitemuid,"i"),
 	BUILDIN_DEF(delitemidx,"i??"),
 	BUILDIN_DEF2(enableitemuse,"enable_items",""),
 	BUILDIN_DEF2(disableitemuse,"disable_items",""),

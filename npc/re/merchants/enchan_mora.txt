@@ -563,14 +563,18 @@ lasa_in01,169,45,5	script	유물 세공사#pa0829	495,{
 	}
 	}
 	set .@item, .@items[(.@select-2)%4];
-	if (Zeny < 200000 || countitem(.@item) == 0) {
-		mes needtr("[유물 세공사]", "[Artifact Crafter]");
-		mes needtr("강화 작업을 하려면 20만 제니와 대상 아이템이 필요합니다.", "You have to have 200,000 zeny and an item to be reinforced before I can do my work.");
+	if (Zeny < 200000 || !countitem(.@item)) {
+		mes needtr("선택한 유물과 20만 제니가 필요합니다.", "You need the selected relic and 200,000 Zeny.");
 		close;
 	}
+	mes needtr("미착용, 미제련 유물을 선택하세요. 기존 인챈트는 교체됩니다.", "Select an unequipped, unrefined relic. Existing enchants will be replaced.");
+	.@idx = callfunc("F_NeedPickRelic", .@item);
+	if (.@idx < 0 || Zeny < 200000)
+		close;
+	if (!delitemidx(.@idx, 1))
+		close;
+	set Zeny, Zeny-200000;
 	specialeffect2 EF_REPAIRWEAPON;
-	set Zeny, Zeny-200000; // NEED: Mora Coin fee -> zeny (1 coin = 100,000z)
-	delitem .@item,1;
 	switch(.@enchant_type) {
 	case 1:
 		set .@i, rand(1,2847);

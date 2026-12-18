@@ -1,3 +1,89 @@
+// Return an inventory index only after confirming and rechecking the same item.
+// Argument 0 selects plain Temporal Boots, otherwise it is a Mora relic ID.
+function	script	F_NeedPickRelic	{
+	.@mora = getarg(0);
+	getinventorylist;
+	for (.@i = 0; .@i < @inventorylist_count; ++.@i) {
+		.@id = @inventorylist_id[.@i];
+		if (.@mora ? .@id != .@mora : !((.@id >= 22000 && .@id <= 22005) || (.@id >= 22107 && .@id <= 22112)))
+			continue;
+		if (!callsub(S_Eligible, .@i, .@mora))
+			continue;
+		.@uid$[.@n] = getlooseitemuid(@inventorylist_idx[.@i]);
+		if (.@uid$[.@n] == "")
+			continue;
+		.@row[.@n] = .@i;
+		++.@n;
+	}
+	if (!.@n) {
+		mes needtr("작업 가능한 미착용 장비가 없습니다. 장비 교체 등록과 즐겨찾기도 확인하세요.", "No eligible unequipped gear. Check swap gear and favorites too.");
+		return -1;
+	}
+	.@page = 0;
+	while (1) {
+		.@menu$ = needtr("취소", "Cancel");
+		.@end = min(.@page + 6, .@n);
+		for (.@j = .@page; .@j < .@end; ++.@j) {
+			.@i = .@row[.@j];
+			.@menu$ += ":" + getitemname(@inventorylist_id[.@i]) + " #" + @inventorylist_idx[.@i];
+			for (.@k = 1; .@k <= 4; ++.@k) {
+				.@card = getd("@inventorylist_card" + .@k + "[" + .@i + "]");
+				if (.@card)
+					.@menu$ += " " + getitemname(.@card);
+			}
+		}
+		if (.@n > 6)
+			.@menu$ += ":" + needtr("다음 페이지", "Next page");
+		.@pick = select(.@menu$) - 1;
+		if (!.@pick)
+			return -1;
+		.@s = .@page + .@pick - 1;
+		if (.@s < .@end)
+			break;
+		.@page = .@end == .@n ? 0 : .@end;
+	}
+	.@i = .@row[.@s];
+	.@idx = @inventorylist_idx[.@i];
+	.@id = @inventorylist_id[.@i];
+	mes getitemname(.@id) + " #" + .@idx;
+	for (.@k = 1; .@k <= 4; ++.@k) {
+		.@cards[.@k] = getd("@inventorylist_card" + .@k + "[" + .@i + "]");
+		if (.@cards[.@k])
+			mes getitemname(.@cards[.@k]);
+	}
+	if (.@mora)
+		mes needtr("20만 제니를 사용합니다. 성공 시 기존 옵션이 교체되고 실패 시 장비가 파괴됩니다.", "Costs 200,000 Zeny. Success replaces existing enchants. Failure destroys the item.");
+	else
+		mes needtr("시간의 결정 5개를 사용합니다. 성공 시 소켓 부츠로 교환되고 실패 시 부츠가 파괴됩니다.", "Costs 5 Temporal Crystals. Success replaces these boots with slotted boots. Failure destroys them.");
+	if (select(needtr("취소:진행", "Cancel:Proceed")) != 2)
+		return -1;
+
+	getinventorylist;
+	for (.@i = 0; .@i < @inventorylist_count; ++.@i) {
+		if (@inventorylist_idx[.@i] != .@idx)
+			continue;
+		if (@inventorylist_id[.@i] != .@id || getlooseitemuid(.@idx) != .@uid$[.@s] || !callsub(S_Eligible, .@i, .@mora))
+			break;
+		for (.@k = 1; .@k <= 4; ++.@k)
+			if (.@cards[.@k] != getd("@inventorylist_card" + .@k + "[" + .@i + "]"))
+				return -1;
+		return .@idx;
+	}
+	mes needtr("장비가 변경되어 취소했습니다.", "The item changed. Operation cancelled.");
+	return -1;
+
+S_Eligible:
+	.@i = getarg(0);
+	if (!@inventorylist_identify[.@i] || @inventorylist_attribute[.@i] || @inventorylist_refine[.@i] ||
+	    @inventorylist_bound[.@i] || @inventorylist_expire[.@i] || @inventorylist_enchantgrade[.@i] ||
+	    @inventorylist_favorite[.@i] || @inventorylist_option_id1[.@i] || @inventorylist_option_id2[.@i] ||
+	    @inventorylist_option_id3[.@i] || @inventorylist_option_id4[.@i] || @inventorylist_option_id5[.@i])
+		return 0;
+	if (@inventorylist_card1[.@i])
+		return 0;
+	return getarg(1) || !(@inventorylist_card2[.@i] || @inventorylist_card3[.@i] || @inventorylist_card4[.@i]);
+}
+
 function	script	F_ShowEnchantList	{
 
 	if (getarg(0) == "Temporal")
