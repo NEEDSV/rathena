@@ -205,8 +205,14 @@ function	script	F_WT_BossSettle	{
 	end;
 
 OnInit:
-	// G3.1-F02 운영자 승인 (2026-12-04): 기본 HP 1억 / 기본 인원 5 / +10% 선형. 값이 없을 때만 넣는다. 이미 있으면 그대로.
-	if (!$NEED_WT_BOSS_HP) $NEED_WT_BOSS_HP = 100000000;
+	// G3.1-F02 운영자 승인 (2026-12-04): 기본 인원 5 / +10% 선형. 값이 없을 때만 넣는다. 이미 있으면 그대로.
+	// 기본 HP 는 2026-12-18 QA (2분 남짓에 처치) 뒤 운영자 결정으로 10배: 1억 -> 10억 (15명부터 20억 상한).
+	if (!$NEED_WT_BOSS_HP) $NEED_WT_BOSS_HP = 1000000000;
+	// 이미 1억으로 들어가 있는 서버도 한 번만 10억으로 바꾼다. 그 뒤에 운영자가 바꾼 값은 건드리지 않는다.
+	if ($NEED_WT_BOSS_HP_REV < 2) {
+		$NEED_WT_BOSS_HP = 1000000000;
+		$NEED_WT_BOSS_HP_REV = 2;
+	}
 	if (!$NEED_WT_BOSS_HP_FREE) $NEED_WT_BOSS_HP_FREE = 5;
 	if (!$NEED_WT_BOSS_HP_STEP) $NEED_WT_BOSS_HP_STEP = 10;
 	if (!$NEED_WT_BOSS_MIN_DMG_BP) $NEED_WT_BOSS_MIN_DMG_BP = 30;

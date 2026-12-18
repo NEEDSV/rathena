@@ -85,6 +85,7 @@ function	script	F_WT_MiniCleanup	{
 	deltimer "WinterMini#wt26ctl::OnTimeUp";
 	deltimer "WinterMini#wt26ctl::OnFinish";
 	deltimer "WinterMini#wt26ctl::OnGiveUp";
+	deltimer "WinterMini#wt26ctl::OnMark";
 	.@iid = @WM_IID;
 	.@map$ = @WM_MAP$;
 	@WM_STATE = 0; @WM_IID = 0; @WM_MAP$ = ""; @WM_SLEIGH$ = "";
@@ -184,6 +185,16 @@ OnTick:
 		if (!@WM_ON[.@k] && @WM_RESP[.@k] > 0 && @WM_RESP[.@k] <= .@ms)
 			callfunc "F_WT_MiniSpawn", .@k;
 	addtimer 500, strnpcinfo(3) + "::OnTick";
+	end;
+
+// 2026-12-18 QA: 선물 구역 2곳과 썰매를 미니맵에 표시. 입장 1초 뒤 (맵을 다 읽은 다음) 보낸다.
+// 맵을 나가면 클라이언트가 표시를 지운다.
+OnMark:
+	if (@WM_STATE != 1 || strcharinfo(3) != @WM_MAP$)
+		end;
+	viewpoint 1, 210, 56, 1, 0xFFAA00;
+	viewpoint 1, 202, 80, 2, 0xFFAA00;
+	viewpoint 1, 173, 112, 3, 0x33CCFF;
 	end;
 
 OnWarn60:
@@ -384,10 +395,11 @@ function	script	F_WT_MiniTalk	{
 	for (.@k = 0; .@k < 10; .@k++)
 		callfunc "F_WT_MiniSpawn", .@k;
 	addtimer 500, "WinterMini#wt26ctl::OnTick";
+	addtimer 1000, "WinterMini#wt26ctl::OnMark";
 	addtimer 120000, "WinterMini#wt26ctl::OnWarn60";
 	addtimer 150000, "WinterMini#wt26ctl::OnWarn30";
 	addtimer 180000, "WinterMini#wt26ctl::OnTimeUp";
 	callfunc "F_WT_Log", "START", "MINI", 0, 0, 0, 0, "D" + @WM_DAY, "";
-	dispbottom needtr("[선물 배달] 시작! 동쪽 창고의 선물을 주워 썰매로! 3분 안에 15점!", "[Gift Delivery] Start! Grab gifts in the east storeroom and bring them to the sleigh! 15 pts in 3 min!"), 0xFFA500;
+	dispbottom needtr("[선물 배달] 시작! 미니맵에 노란 점으로 표시된 오른쪽 아래 창고에서 선물을 주워 파란 점 썰매로! 3분 안에 15점!", "[Gift Delivery] Start! Grab gifts in the south-east storerooms (yellow dots on the minimap) and bring them to the sleigh (blue dot)! 15 pts in 3 min!"), 0xFFA500;
 	end;
 }
