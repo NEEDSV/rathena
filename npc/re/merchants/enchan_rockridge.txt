@@ -6,361 +6,462 @@
 //===== Changelogs: ==========================================
 //= 1.0 First version. [Capuche]
 //============================================================
+//= NEED 2026-12-22: 락 릿지 1차 개방
+//= - 세 상인을 락 릿지 도구점(har_in01)에 배치. 이전 라자냐 배치(lasa_in01 / lasagna)는 사용하지 않습니다.
+//= - 무기상/방어구상/도구상은 연결하지 않았습니다. 총기와 탄약은 구 페이욘 탄약 판매원과 겹치고,
+//=   기본 도구는 여관과 구 페이욘 도구 상인으로 충분합니다. (원본: eng_back/enchan_rockridge.txt)
+//= - 비용/파손율/의상 판매 여부는 npc/NEED/need_rockridge_manager.txt 의 "락 릿지 정책값"을 사용합니다.
+//= - 추첨 가중치는 원본 그대로입니다 (tools/need_rockridge/check_static.py 가 원본과 대조합니다).
+//============================================================
 
-// enchant npc
-lasa_in01,188,64,3	script	Contraband Processor#pa	4_DR_SOLDIER,{
-	if (checkweight(1201,1) == 0) {
-		mes "짐이 너무 많네요. 가방부터 가볍게 해야겠어요.";
-		close;
+// ── 밀수품 가공업자 ──────────────────────────────────────────
+
+// 장착 중인 장비의 상태를 @rr_* 에 담습니다. 반환: 소지품 목록 번호, 없으면 -1
+//   getarg(0) 장착 위치 비트(EQP_*)
+function	script	F_NEED_RR_EquipSnap	{
+	getinventorylist;
+	for (.@i = 0; .@i < @inventorylist_count; ++.@i) {
+		if (!(@inventorylist_equip[.@i] & getarg(0)))
+			continue;
+		@rr_id = @inventorylist_id[.@i];
+		@rr_refine = @inventorylist_refine[.@i];
+		@rr_attr = @inventorylist_attribute[.@i];
+		@rr_expire = @inventorylist_expire[.@i];
+		@rr_bound = @inventorylist_bound[.@i];
+		@rr_grade = @inventorylist_enchantgrade[.@i];
+		setarray @rr_card[0], @inventorylist_card1[.@i], @inventorylist_card2[.@i], @inventorylist_card3[.@i], @inventorylist_card4[.@i];
+		setarray @rr_oid[0], @inventorylist_option_id1[.@i], @inventorylist_option_id2[.@i], @inventorylist_option_id3[.@i], @inventorylist_option_id4[.@i], @inventorylist_option_id5[.@i];
+		setarray @rr_oval[0], @inventorylist_option_value1[.@i], @inventorylist_option_value2[.@i], @inventorylist_option_value3[.@i], @inventorylist_option_value4[.@i], @inventorylist_option_value5[.@i];
+		setarray @rr_opar[0], @inventorylist_option_parameter1[.@i], @inventorylist_option_parameter2[.@i], @inventorylist_option_parameter3[.@i], @inventorylist_option_parameter4[.@i], @inventorylist_option_parameter5[.@i];
+		return .@i;
 	}
-	if ((MaxWeight - Weight) < 10000) {
-		mes "저는 과체중이에요. 가방부터 가볍게 해야겠어요.";
+	return -1;
+}
+
+// 확인창 이전/이후에 같은 장비인지 비교하기 위한 지문
+function	script	F_NEED_RR_EquipSign	{
+	.@s$ = @rr_id + "/" + @rr_refine + "/" + @rr_attr + "/" + @rr_expire + "/" + @rr_bound + "/" + @rr_grade;
+	for (.@i = 0; .@i < 4; ++.@i)
+		.@s$ += "/" + @rr_card[.@i];
+	for (.@i = 0; .@i < 5; ++.@i)
+		.@s$ += "/" + @rr_oid[.@i] + "." + @rr_oval[.@i] + "." + @rr_opar[.@i];
+	return .@s$;
+}
+
+har_in01,17,74,7	script	밀수품 가공업자::Contraband Processor#pa	4_DR_SOLDIER,{
+	.@n$ = needtr("[밀수품 가공업자]", "[Contraband Processor]");
+	if (checkweight(1201,1) == 0 || (MaxWeight - Weight) < 10000) {
+		mes .@n$;
+		mes needtr("짐이 너무 많군. 가방부터 가볍게 하고 다시 오게.", "You are carrying too much. Lighten your bag first.");
 		close;
 	}
 	disable_items;
-	mes "[밀수품 처리업체]";
-	mes "록 릿지 코인으로 밀수품을 사 보셨나요? 제가 밀수품의 품질을 높여드릴 수 있습니다.";
+	mes .@n$;
+	mes needtr("락 릿지 코인이나 제니로 산 밀수품을 갖고 있나? 내가 특별한 힘을 새겨 주지.", "Got contraband bought with Rock Ridge Coins or Zeny? I can put special powers into it.");
 	next;
-	.@reset = select( "그들을 더 낫게 만들 수 있을까요? 어떻게?", "밀수품에 마법을 부여하세요.", "밀수품의 마법 부여 레벨을 초기화합니다." ) - 2;
-	if (.@reset == -1) {
-		mes "[밀수품 처리업체]";
-		mes "아, 전에 만난 적이 있나요? 저는 매일 너무 많은 사람들을 만나서 얼굴을 다 기억할 수는 없어요. 간단히 설명해 드릴게요.";
+	.@menu = select(
+		needtr("옵션을 부여한다", "Enchant a piece"),
+		needtr("옵션을 초기화한다", "Reset the enchants"),
+		needtr("작업 설명을 듣는다", "Hear how it works"),
+		needtr("부여 가능한 옵션을 본다", "See the possible options"),
+		needtr("그만둔다", "Cancel")
+	);
+	if (.@menu == 3) {
+		mes .@n$;
+		mes needtr("갑옷과 걸칠것은 옵션을 3개까지, 액세서리는 2개까지 새길 수 있네.", "Armor and garments hold up to 3 enchants, accessories up to 2.");
+		mes needtr("대상은 자경단 슈츠, 원소의 로브 같은 락 릿지 갑옷 5종, 제니 상인의 걸칠것 3종과 액세서리 2종뿐이네.", "Only the 5 Rock Ridge armors, and the 3 garments and 2 accessories sold for Zeny.");
 		next;
-		mes "[밀수품 처리업체]";
-		mes "저는 록 리지 코인으로 구입할 수 있는 장비에 마법을 부여하여 갑옷과 의복에는 최대 3개의 소켓, 액세서리에는 최대 2개의 소켓을 추가할 수 있습니다.";
+		mes .@n$;
+		mes needtr("옵션 부여는 한 칸에 코인 ^4d4dff" + $@RR_ENCH_COST + "개^000000고, 실패는 없네.", "Enchanting costs ^4d4dff" + $@RR_ENCH_COST + " coins^000000 per slot and never fails.");
+		mes needtr("갑옷과 걸칠것은 ^4d4dff+9 이상^000000일 때 더 좋은 옵션 묶음에서 뽑히지.", "Armor and garments at ^4d4dff+9 or higher^000000 use a better option group.");
 		next;
-		mes "[밀수품 처리업체]";
-		mes "마법 부여와 초기화 모두 소켓당 록 리지 코인 2개를 청구합니다.";
-		next;
-		mes "[밀수품 처리업체]";
-		mes "아, 그리고 이러한 밀수품은 특히 재설정할 때 파손되기 쉽다는 점에 유의하세요.";
+		mes .@n$;
+		mes needtr("초기화는 새긴 옵션을 한꺼번에 지우고 코인 ^4d4dff" + $@RR_RESET_COST + "개^000000를 받네.", "A reset removes every enchant at once and costs ^4d4dff" + $@RR_RESET_COST + " coins^000000.");
+		mes needtr("^FF0000초기화할 때 장비가 부서져 사라질 수 있네. 액세서리 " + $@RR_BREAK_ACC + "%, 갑옷과 걸칠것 " + $@RR_BREAK_ARMOR + "%일세.^000000", "^FF0000A reset can destroy the item: " + $@RR_BREAK_ACC + "% for accessories, " + $@RR_BREAK_ARMOR + "% for armor and garments.^000000");
 		close;
 	}
-	switch( select( "Cancel", "Armor", "Garment", "액세서리 (오른쪽 슬롯)" ) ) {
+	if (.@menu == 4) {
+		.@g = select(needtr("갑옷/걸칠것 +8 이하", "Armor / Garment up to +8"), needtr("갑옷/걸칠것 +9 이상", "Armor / Garment +9 or higher"), needtr("액세서리", "Accessory"));
+		if (.@g == 1) { copyarray .@id[0], .lo_id[0], getarraysize(.lo_id); }
+		else if (.@g == 2) { copyarray .@id[0], .hi_id[0], getarraysize(.hi_id); }
+		else { copyarray .@id[0], .acc_id[0], getarraysize(.acc_id); }
+		mes .@n$;
+		.@size = getarraysize(.@id);
+		for (.@i = 0; .@i < .@size; .@i += 2)
+			mes "- " + getitemname(.@id[.@i]) + (.@i + 1 < .@size ? " / " + getitemname(.@id[.@i+1]) : "");
+		close;
+	}
+	if (.@menu == 5)
+		close;
+	.@reset = (.@menu == 2);
+
+	switch( select( needtr("갑옷", "Armor"), needtr("걸칠것", "Garment"), needtr("액세서리 (오른쪽 칸)", "Accessory (right slot)"), needtr("그만둔다", "Cancel") ) ) {
 	case 1:
-		mes "[밀수품 처리업체]";
-		mes "너 바보구나.";
-		close;
+		.@part = EQI_ARMOR; .@bit = EQP_ARMOR; .@last = 1; break;
 	case 2:
-		.@part = EQI_ARMOR;
-		break;
+		.@part = EQI_GARMENT; .@bit = EQP_GARMENT; .@last = 1; break;
 	case 3:
-		.@part = EQI_GARMENT;
-		break;
-	case 4:
-		.@part = EQI_ACC_R;
-		break;
-	}
-	.@equip_id = getequipid(.@part);
-	switch( .@equip_id ) {
-	case 15176:	// Vigilante_Suit
-	case 15177:	// Elemental_Robe
-	case 15178:	// Golden_Ninja_Suit
-	case 15179:	// Mine_Worker's_Vest
-	case 15180:	// Hippie Clothes
-
-	case 20820:	// Elemental_Cape
-	case 20821:	// Golden_Scarf
-	case 20822:	// Mine_Worker's_Backpack
-
-	case 28441:	// Vigilante_Badge
-	case 28442:	// Hippie_Feather
-		break;
-	case -1:
-		mes "[밀수품 처리업체]";
-		mes "왜 내 시간을 낭비하는 거야? 먼저 장비부터 착용해.";
-		close;
+		.@part = EQI_ACC_R; .@bit = EQP_ACC_R; .@last = 2; break;
 	default:
-		mes "[밀수품 처리업체]";
-		mes "저는 이런 종류의 물건은 취급하지 않습니다.";
 		close;
 	}
-	.@refine = getequiprefinerycnt(.@part);
-	setarray .@card[0], getequipcardid(.@part,0), getequipcardid(.@part,1), getequipcardid(.@part,2), getequipcardid(.@part,3);
-	copyarray .@tmp_card[0], .@card[0], 4;
-	if ((.@card[1] && getiteminfo(.@card[1], ITEMINFO_SUBTYPE) == CARD_NORMAL) || (.@card[2] && getiteminfo(.@card[2], ITEMINFO_SUBTYPE) == CARD_NORMAL) || (.@card[3] && getiteminfo(.@card[3], ITEMINFO_SUBTYPE) == CARD_NORMAL)) {// armor enchant system custom check
-		mes "[밀수품 처리업체]";
-		mes "뭔가 잘못됐어요.";
+
+	// ── 대상 확인 (이 시점까지 코인과 장비는 그대로) ─────────
+	if (callfunc("F_NEED_RR_EquipSnap", .@bit) < 0) {
+		mes .@n$;
+		mes needtr("그 자리에 장비가 없군. 작업할 장비를 먼저 착용하게.", "Nothing is equipped there. Wear the item first.");
 		close;
 	}
-	switch( .@reset ) {
-	case TRUE:
-		if (.@card[3] == 0) {
-			mes "[밀수품 처리업체]";
-			mes "마법이 걸린 것도 아니잖아요. 제가 뭘 초기화하라는 거예요?";
-			close;
-		}
-		mes "[밀수품 처리업체]";
-		mes "아, 정말로 초기화하고 싶으신가요? 전에 말씀드렸듯이, 불법으로 취득한 자경단 배지는 파괴될 위험이 있습니다.";
-		if (select( "나중에 다시 올게요.", "자, 해봅시다." ) == 1) {
-			mes "[밀수품 처리업체]";
-			mes "알았어, 마음 바뀌면 다시 와.";
-			close;
-		}
+	if ((.@part == EQI_ARMOR && inarray(.armor_id, @rr_id) < 0) ||
+		(.@part == EQI_GARMENT && inarray(.garment_id, @rr_id) < 0) ||
+		(.@part == EQI_ACC_R && inarray(.accessory_id, @rr_id) < 0)) {
+		mes .@n$;
+		mes needtr("그건 내가 다루는 물건이 아닐세.", "I do not work on that kind of item.");
 		if (.@part == EQI_ACC_R)
-			.@chance_of_breaking_on_reset = 45;
-		else
-			.@chance_of_breaking_on_reset = 30;
-		.@card[1] = .@card[2] = .@card[3] = 0;
-		break;
-	case FALSE:
-		switch( .@part ) {
-		case EQI_ARMOR:
-		case EQI_GARMENT:
-			if (.@card[1] > 0) {
-				mes "[밀수품 처리업체]";
-				mes "이건 마법이 최대치까지 강화된 것 같아요. 초기화하는 게 좋을 것 같습니다.";
-				close;
-			}
-			if (.@card[3] == 0)
-				.@enchant_slot = 3;
-			else if (.@card[2] == 0)
-				.@enchant_slot = 2;
-			else
-				.@enchant_slot = 1;
-			if (.@refine >= 9) {
-				.@r = rand(1,215);
-				if (.@r < 16) .@card[.@enchant_slot] = getiteminfo("Agility2", ITEMINFO_ID);
-				else if (.@r < 31) .@card[.@enchant_slot] = getiteminfo("Dexterity2", ITEMINFO_ID);
-				else if (.@r < 46) .@card[.@enchant_slot] = getiteminfo("Strength2", ITEMINFO_ID);
-				else if (.@r < 61) .@card[.@enchant_slot] = getiteminfo("Inteligence2", ITEMINFO_ID);
-				else if (.@r < 76) .@card[.@enchant_slot] = getiteminfo("Def20", ITEMINFO_ID);
-				else if (.@r < 91) .@card[.@enchant_slot] = getiteminfo("Mdef5", ITEMINFO_ID);
-				else if (.@r < 106) .@card[.@enchant_slot] = getiteminfo("Critical3", ITEMINFO_ID);
-				else if (.@r < 121) .@card[.@enchant_slot] = getiteminfo("Evasion6", ITEMINFO_ID);
-				else if (.@r < 135) .@card[.@enchant_slot] = getiteminfo("Expert_Archer1", ITEMINFO_ID);
-				else if (.@r < 149) .@card[.@enchant_slot] = getiteminfo("Fatal1", ITEMINFO_ID);
-				else if (.@r < 163) .@card[.@enchant_slot] = getiteminfo("Spell1", ITEMINFO_ID);
-				else if (.@r < 173) .@card[.@enchant_slot] = getiteminfo("Expert_Archer2", ITEMINFO_ID);
-				else if (.@r < 183) .@card[.@enchant_slot] = getiteminfo("Fatal2", ITEMINFO_ID);
-				else if (.@r < 193) .@card[.@enchant_slot] = getiteminfo("Spell2", ITEMINFO_ID);
-				else if (.@r < 197) .@card[.@enchant_slot] = getiteminfo("Expert_Archer3", ITEMINFO_ID);
-				else if (.@r < 201) .@card[.@enchant_slot] = getiteminfo("Fatal3", ITEMINFO_ID);
-				else if (.@r < 205) .@card[.@enchant_slot] = getiteminfo("Spell3", ITEMINFO_ID);
-				else if (.@r < 209) .@card[.@enchant_slot] = getiteminfo("Attack_Delay_1", ITEMINFO_ID);
-				else if (.@r < 210) .@card[.@enchant_slot] = getiteminfo("Expert_Archer4", ITEMINFO_ID);
-				else if (.@r < 211) .@card[.@enchant_slot] = getiteminfo("Fatal4", ITEMINFO_ID);
-				else if (.@r < 212) .@card[.@enchant_slot] = getiteminfo("Spell4", ITEMINFO_ID);
-				else .@card[.@enchant_slot] = getiteminfo("Attack_Delay_2", ITEMINFO_ID);
-			}
-			else {
-				.@r = rand(1,206);
-				if (.@r < 14) .@card[.@enchant_slot] = getiteminfo("Agility1", ITEMINFO_ID);
-				else if (.@r < 27) .@card[.@enchant_slot] = getiteminfo("Dexterity1", ITEMINFO_ID);
-				else if (.@r < 40) .@card[.@enchant_slot] = getiteminfo("Strength1", ITEMINFO_ID);
-				else if (.@r < 53) .@card[.@enchant_slot] = getiteminfo("Inteligence1", ITEMINFO_ID);
-				else if (.@r < 66) .@card[.@enchant_slot] = getiteminfo("Def15", ITEMINFO_ID);
-				else if (.@r < 79) .@card[.@enchant_slot] = getiteminfo("Mdef2", ITEMINFO_ID);
-				else if (.@r < 92) .@card[.@enchant_slot] = getiteminfo("Critical1", ITEMINFO_ID);
-				else if (.@r < 105) .@card[.@enchant_slot] = getiteminfo("Evasion3", ITEMINFO_ID);
-				else if (.@r < 114) .@card[.@enchant_slot] = getiteminfo("Agility2", ITEMINFO_ID);
-				else if (.@r < 123) .@card[.@enchant_slot] = getiteminfo("Dexterity2", ITEMINFO_ID);
-				else if (.@r < 132) .@card[.@enchant_slot] = getiteminfo("Strength2", ITEMINFO_ID);
-				else if (.@r < 141) .@card[.@enchant_slot] = getiteminfo("Inteligence2", ITEMINFO_ID);
-				else if (.@r < 150) .@card[.@enchant_slot] = getiteminfo("Def20", ITEMINFO_ID);
-				else if (.@r < 159) .@card[.@enchant_slot] = getiteminfo("Mdef5", ITEMINFO_ID);
-				else if (.@r < 168) .@card[.@enchant_slot] = getiteminfo("Critical3", ITEMINFO_ID);
-				else if (.@r < 177) .@card[.@enchant_slot] = getiteminfo("Evasion6", ITEMINFO_ID);
-				else if (.@r < 184) .@card[.@enchant_slot] = getiteminfo("Expert_Archer1", ITEMINFO_ID);
-				else if (.@r < 191) .@card[.@enchant_slot] = getiteminfo("Fatal1", ITEMINFO_ID);
-				else if (.@r < 198) .@card[.@enchant_slot] = getiteminfo("Spell1", ITEMINFO_ID);
-				else if (.@r < 201) .@card[.@enchant_slot] = getiteminfo("Expert_Archer2", ITEMINFO_ID);
-				else if (.@r < 204) .@card[.@enchant_slot] = getiteminfo("Fatal2", ITEMINFO_ID);
-				else .@card[.@enchant_slot] = getiteminfo("Spell2", ITEMINFO_ID);
-			}
-			break;
-		case EQI_ACC_R:
-			if (.@card[2] > 0) {
-				mes "[밀수품 처리업체]";
-				mes "이건 마법이 최대치까지 강화된 것 같아요. 초기화하는 게 좋을 것 같습니다.";
-				close;
-			}
-			if (.@card[3] == 0)
-				.@enchant_slot = 3;
-			else
-				.@enchant_slot = 2;
-			.@r = rand(1,236);
-			if (.@r < 16) .@card[.@enchant_slot] = getiteminfo("Agility1", ITEMINFO_ID);
-			else if (.@r < 31) .@card[.@enchant_slot] = getiteminfo("Dexterity1", ITEMINFO_ID);
-			else if (.@r < 46) .@card[.@enchant_slot] = getiteminfo("Strength1", ITEMINFO_ID);
-			else if (.@r < 61) .@card[.@enchant_slot] = getiteminfo("Inteligence1", ITEMINFO_ID);
-			else if (.@r < 76) .@card[.@enchant_slot] = getiteminfo("Vitality1", ITEMINFO_ID);
-			else if (.@r < 91) .@card[.@enchant_slot] = getiteminfo("Luck1", ITEMINFO_ID);
-			else if (.@r < 106) .@card[.@enchant_slot] = getiteminfo("HP100", ITEMINFO_ID);
-			else if (.@r < 121) .@card[.@enchant_slot] = getiteminfo("SP50", ITEMINFO_ID);
-			else if (.@r < 131) .@card[.@enchant_slot] = getiteminfo("Agility2", ITEMINFO_ID);
-			else if (.@r < 141) .@card[.@enchant_slot] = getiteminfo("Dexterity2", ITEMINFO_ID);
-			else if (.@r < 151) .@card[.@enchant_slot] = getiteminfo("Strength2", ITEMINFO_ID);
-			else if (.@r < 161) .@card[.@enchant_slot] = getiteminfo("Inteligence2", ITEMINFO_ID);
-			else if (.@r < 171) .@card[.@enchant_slot] = getiteminfo("Vitality2", ITEMINFO_ID);
-			else if (.@r < 181) .@card[.@enchant_slot] = getiteminfo("Luck2", ITEMINFO_ID);
-			else if (.@r < 191) .@card[.@enchant_slot] = getiteminfo("HP200", ITEMINFO_ID);
-			else if (.@r < 201) .@card[.@enchant_slot] = getiteminfo("SP100", ITEMINFO_ID);
-			else if (.@r < 208) .@card[.@enchant_slot] = getiteminfo("Expert_Archer1", ITEMINFO_ID);
-			else if (.@r < 215) .@card[.@enchant_slot] = getiteminfo("Spell1", ITEMINFO_ID);
-			else if (.@r < 222) .@card[.@enchant_slot] = getiteminfo("Fighting_Spirit1", ITEMINFO_ID);
-			else if (.@r < 229) .@card[.@enchant_slot] = getiteminfo("Attack_Delay_1", ITEMINFO_ID);
-			else if (.@r < 236) .@card[.@enchant_slot] = getiteminfo("Fatal1", ITEMINFO_ID);
-			else .@card[.@enchant_slot] = getiteminfo("Atk_Speed1", ITEMINFO_ID);
-			break;
-		default:
-			mes "[밀수품 처리업체]";
-			mes "장비를 바꾸려고 하셨나요?";
+			mes needtr("액세서리는 자경단의 뱃지나 히피의 깃털을 ^4d4dff오른쪽 칸^000000에 착용해 주게.", "For accessories, wear the Vigilante Badge or Hippie Feather in the ^4d4dffright slot^000000.");
+		close;
+	}
+	if (@rr_expire || @rr_attr) {
+		mes .@n$;
+		mes needtr("부서졌거나 기간이 정해진 장비는 작업할 수 없네.", "I cannot work on broken or rental equipment.");
+		close;
+	}
+	for (.@i = 1; .@i < 4; ++.@i) {
+		if (@rr_card[.@i] && getiteminfo(@rr_card[.@i], ITEMINFO_SUBTYPE) != CARD_ENCHANT) {
+			mes .@n$;
+			mes needtr("옵션 칸에 다른 물건이 들어 있군. 이건 손댈 수 없네.", "Something else is in the enchant slots. I cannot touch this one.");
 			close;
 		}
-		break;
 	}
-	if (countitem(25250) < 2) {
-		mes "[밀수품 처리업체]";
-		mes "이 서비스 이용료는 록 릿지 코인 2개입니다. 코인을 제게 가져오세요.";
+	if (.@reset) {
+		if (!@rr_card[1] && !@rr_card[2] && !@rr_card[3]) {
+			mes .@n$;
+			mes needtr("새겨진 옵션이 없는데 무엇을 초기화하겠다는 건가?", "There are no enchants to reset.");
+			close;
+		}
+		.@cost = $@RR_RESET_COST;
+		.@break = (.@part == EQI_ACC_R) ? $@RR_BREAK_ACC : $@RR_BREAK_ARMOR;
+	} else {
+		.@slot = 0;
+		for (.@i = 3; .@i >= .@last; --.@i) {
+			if (!@rr_card[.@i]) {
+				.@slot = .@i;
+				break;
+			}
+		}
+		if (!.@slot) {
+			mes .@n$;
+			mes needtr("더 새길 자리가 없군. 바꾸고 싶다면 초기화부터 해야 하네.", "No slot is left. Reset it first if you want something else.");
+			close;
+		}
+		.@cost = $@RR_ENCH_COST;
+	}
+	if (countitem(25250) < .@cost) {
+		mes .@n$;
+		mes needtr("코인이 부족하네. " + getitemname(25250) + " " + .@cost + "개가 필요하고, 자네는 " + countitem(25250) + "개를 갖고 있군.", "Not enough coins. You need " + .@cost + " " + getitemname(25250) + " and have " + countitem(25250) + ".");
 		close;
 	}
-	delitem 25250,2;// Rock_Ridge_Coin
 
-	// anti-hack
-	if (callfunc("F_IsEquipIDHack", .@part, .@equip_id) || callfunc("F_IsEquipRefineHack", .@part, .@refine) || callfunc("F_IsEquipCardHack", .@part, .@tmp_card[0], .@tmp_card[1], .@tmp_card[2], .@tmp_card[3]))
+	// ── 확인창 ──────────────────────────────────────────────
+	.@sign$ = callfunc("F_NEED_RR_EquipSign");
+	.@uid$ = getequipuniqueid(.@part);
+	mes .@n$;
+	mes needtr("장비: ^4d4dff+", "Item: ^4d4dff+") + @rr_refine + " " + getitemname(@rr_id) + "^000000";
+	for (.@i = 3; .@i >= .@last; --.@i)
+		mes needtr("옵션 " + (.@i + 1) + "번 칸: ", "Slot " + (.@i + 1) + ": ") + (@rr_card[.@i] ? "^00AA00" + getitemname(@rr_card[.@i]) + "^000000" : needtr("비어 있음", "empty"));
+	if (.@reset)
+		mes needtr("작업: 옵션 전체 초기화", "Work: reset all enchants");
+	else
+		mes needtr("작업: " + (.@slot + 1) + "번 칸에 옵션 부여", "Work: enchant slot " + (.@slot + 1)) + (.@part == EQI_ACC_R ? "" : (@rr_refine >= 9 ? needtr(" (+9 이상 옵션)", " (+9 option group)") : needtr(" (+8 이하 옵션)", " (up to +8 option group)")));
+	mes needtr("비용: 코인 " + .@cost + "개 (작업 후 " + (countitem(25250) - .@cost) + "개 남음)", "Cost: " + .@cost + " coins (" + (countitem(25250) - .@cost) + " left afterwards)");
+	next;
+	if (.@reset) {
+		mes .@n$;
+		mes needtr("^FF0000" + .@break + "% 확률로 장비가 부서져 완전히 사라지네.^000000", "^FF0000There is a " + .@break + "% chance that the item is destroyed for good.^000000");
+		mes needtr("부서지면 제련과 카드도 함께 없어지고, 코인도 돌려주지 않네. 그래도 하겠나?", "Refine and cards are lost with it, and coins are not returned. Still want it?");
+		next;
+		if (select(needtr("그만둔다", "Cancel"), needtr("위험을 알고 초기화한다", "I know the risk. Reset it.")) == 1)
+			close;
+	}
+	else if (select(needtr("부여한다", "Enchant it"), needtr("그만둔다", "Cancel")) == 2)
 		close;
 
-	delequip .@part;
-	if (rand(100) < .@chance_of_breaking_on_reset) {
+	// ── 차감 직전 재확인: 확인창에서 본 장비 그대로인지, 코인이 남아 있는지 ──
+	if (callfunc("F_NEED_RR_EquipSnap", .@bit) < 0 || callfunc("F_NEED_RR_EquipSign") != .@sign$ || getequipuniqueid(.@part) != .@uid$) {
+		mes .@n$;
+		mes needtr("장비가 바뀌었군. 코인은 받지 않았으니 처음부터 다시 하세.", "The equipment changed. No coins were taken; let us start over.");
+		close;
+	}
+	if (countitem(25250) < .@cost) {
+		mes .@n$;
+		mes needtr("그새 코인이 줄었군. 작업은 취소하겠네.", "You no longer have enough coins. Cancelled.");
+		close;
+	}
+
+	// ── 여기부터 끝까지 중단 지점(next/select/sleep) 없음 ─────
+	if (.@reset) {
+		.@broken = (rand(100) < .@break);
+		deletearray .@new[0];
+		setarray .@new[0], @rr_card[0], 0, 0, 0;
+	} else {
+		.@broken = 0;
+		copyarray .@new[0], @rr_card[0], 4;
+		if (.@part == EQI_ACC_R)
+			.@new[.@slot] = callsub(S_Pick, 2);
+		else
+			.@new[.@slot] = callsub(S_Pick, (@rr_refine >= 9));
+	}
+	if (!delequip(.@part)) {
+		mes .@n$;
+		mes needtr("장비를 꺼낼 수 없군. 코인은 받지 않았네.", "I could not take the item. No coins were taken.");
+		close;
+	}
+	delitem 25250, .@cost;	// Coin_Of_Rr
+	if (.@broken) {
+		logmes "[NEED-RR-ENCH] reset BROKEN " + .@sign$;
 		specialeffect2 EF_LORD;
-		mes "[밀수품 처리업체]";
-		mes "아, 결과가 좋지 않았네요.";
-		mes "어휴, 정말 운도 없네.";
+		mes .@n$;
+		mes needtr("이런, 장비가 버티지 못했네. 운이 없었군.", "Ah, it could not take it. Bad luck.");
 		close;
 	}
+	getitembound4 @rr_id,1,1,@rr_refine,@rr_attr,.@new[0],.@new[1],.@new[2],.@new[3],@rr_bound,@rr_grade,@rr_oid,@rr_oval,@rr_opar;
+	logmes "[NEED-RR-ENCH] " + (.@reset ? "reset ok " : "enchant ") + .@sign$ + " => " + .@new[1] + "/" + .@new[2] + "/" + .@new[3];
 	specialeffect2 EF_REPAIRWEAPON;
-	getitem2 .@equip_id,1,1,.@refine,0,.@card[0],.@card[1],.@card[2],.@card[3];
-	mes "[밀수품 처리업체]";
-	mes "완료. 확인해 보세요.";
+	mes .@n$;
+	if (.@reset)
+		mes needtr("무사히 끝났네. 옵션이 모두 지워졌지.", "Done, and in one piece. All enchants are gone.");
+	else
+		mes needtr("다 됐네. ^00AA00", "Done. ^00AA00") + getitemname(.@new[.@slot]) + needtr("^000000 옵션이 새겨졌군.", "^000000 has been added.");
+	mes needtr("장비는 소지품에 넣어 두었으니 다시 착용하게.", "The item is in your inventory. Put it back on.");
 	close;
-	
-Oninit:
+
+// 가중치 추첨. getarg(0): 0 = +8 이하, 1 = +9 이상, 2 = 액세서리
+S_Pick:
+	if (getarg(0) == 0) {
+		copyarray .@pid[0], .lo_id[0], getarraysize(.lo_id);
+		copyarray .@pw[0], .lo_w[0], getarraysize(.lo_w);
+	} else if (getarg(0) == 1) {
+		copyarray .@pid[0], .hi_id[0], getarraysize(.hi_id);
+		copyarray .@pw[0], .hi_w[0], getarraysize(.hi_w);
+	} else {
+		copyarray .@pid[0], .acc_id[0], getarraysize(.acc_id);
+		copyarray .@pw[0], .acc_w[0], getarraysize(.acc_w);
+	}
+	.@size = getarraysize(.@pw);
+	for (.@i = 0; .@i < .@size; ++.@i)
+		.@sum += .@pw[.@i];
+	.@r = rand(1, .@sum);
+	for (.@i = 0; .@i < .@size - 1; ++.@i) {
+		.@r -= .@pw[.@i];
+		if (.@r <= 0)
+			break;
+	}
+	return .@pid[.@i];
+
+OnInit:
+	setarray .armor_id[0], 15176, 15177, 15178, 15179, 15180;	// 자경단 슈츠, 원소의 로브, 골든 닌자 슈츠, 마인워커 베스트, 히피 클로스
+	setarray .garment_id[0], 20820, 20821, 20822;	// 걸칠것 (제니 상인)
+	setarray .accessory_id[0], 28441, 28442;	// 액세서리 (제니 상인). 메인 보상 뱃지 28495/28496 은 대상이 아닙니다.
+	// 갑옷/걸칠것 +9 이상 (합 215)
+	setarray .hi_id[0],
+		4731,	//  15  Agility2 (AGI+2)
+		4721,	//  15  Dexterity2 (DEX+2)
+		4701,	//  15  Strength2 (STR+2)
+		4711,	//  15  Inteligence2 (INT+2)
+		29026,	//  15  Def20 (DEF+20)
+		4892,	//  15  Mdef5 (MDEF+5)
+		4940,	//  15  Critical3 (크리3LV)
+		4762,	//  15  Evasion6 (FLEE+6)
+		4832,	//  14  Expert_Archer1 (명궁1Lv)
+		4863,	//  14  Fatal1 (치명1Lv)
+		4815,	//  14  Spell1 (마력1Lv)
+		4833,	//  10  Expert_Archer2 (명궁2Lv)
+		4864,	//  10  Fatal2 (치명2Lv)
+		4814,	//  10  Spell2 (마력2Lv)
+		4834,	//   4  Expert_Archer3 (명궁3Lv)
+		4865,	//   4  Fatal3 (치명3Lv)
+		4813,	//   4  Spell3 (마력3Lv)
+		4869,	//   4  Attack_Delay_1 (공격후딜레이1Lv)
+		4835,	//   1  Expert_Archer4 (명궁4Lv)
+		4866,	//   1  Fatal4 (치명4Lv)
+		4812,	//   1  Spell4 (마력4Lv)
+		4872;	//   4  Attack_Delay_2 (공격후딜레이2Lv)
+	setarray .hi_w[0], 15,15,15,15,15,15,15,15,14,14,14,10,10,10,4,4,4,4,1,1,1,4;
+	// 갑옷/걸칠것 +8 이하 (합 206)
+	setarray .lo_id[0],
+		4730,	//  13  Agility1 (AGI+1)
+		4720,	//  13  Dexterity1 (DEX+1)
+		4700,	//  13  Strength1 (STR+1)
+		4710,	//  13  Inteligence1 (INT+1)
+		4893,	//  13  Def15 (DEF+15)
+		4786,	//  13  Mdef2 (MDEF+2)
+		4926,	//  13  Critical1 (크리1Lv)
+		4860,	//  13  Evasion3 (FLEE+3)
+		4731,	//   9  Agility2 (AGI+2)
+		4721,	//   9  Dexterity2 (DEX+2)
+		4701,	//   9  Strength2 (STR+2)
+		4711,	//   9  Inteligence2 (INT+2)
+		29026,	//   9  Def20 (DEF+20)
+		4892,	//   9  Mdef5 (MDEF+5)
+		4940,	//   9  Critical3 (크리3LV)
+		4762,	//   9  Evasion6 (FLEE+6)
+		4832,	//   7  Expert_Archer1 (명궁1Lv)
+		4863,	//   7  Fatal1 (치명1Lv)
+		4815,	//   7  Spell1 (마력1Lv)
+		4833,	//   3  Expert_Archer2 (명궁2Lv)
+		4864,	//   3  Fatal2 (치명2Lv)
+		4814;	//   3  Spell2 (마력2Lv)
+	setarray .lo_w[0], 13,13,13,13,13,13,13,13,9,9,9,9,9,9,9,9,7,7,7,3,3,3;
+	// 액세서리 (합 236)
+	setarray .acc_id[0],
+		4730,	//  15  Agility1 (AGI+1)
+		4720,	//  15  Dexterity1 (DEX+1)
+		4700,	//  15  Strength1 (STR+1)
+		4710,	//  15  Inteligence1 (INT+1)
+		4740,	//  15  Vitality1 (VIT+1)
+		4750,	//  15  Luck1 (LUK+1)
+		4795,	//  15  HP100 (HP+100)
+		4800,	//  15  SP50 (SP+50)
+		4731,	//  10  Agility2 (AGI+2)
+		4721,	//  10  Dexterity2 (DEX+2)
+		4701,	//  10  Strength2 (STR+2)
+		4711,	//  10  Inteligence2 (INT+2)
+		4741,	//  10  Vitality2 (VIT+2)
+		4751,	//  10  Luck2 (LUK+2)
+		4796,	//  10  HP200 (HP+200)
+		4801,	//  10  SP100 (SP+100)
+		4832,	//   7  Expert_Archer1 (명궁1Lv)
+		4815,	//   7  Spell1 (마력1Lv)
+		4811,	//   7  Fighting_Spirit1 (투지1Lv)
+		4869,	//   7  Attack_Delay_1 (공격후딜레이1Lv)
+		4863,	//   7  Fatal1 (치명1Lv)
+		4807;	//   1  Atk_Speed1 (ASPD+1)
+	setarray .acc_w[0], 15,15,15,15,15,15,15,15,10,10,10,10,10,10,10,10,7,7,7,7,7,1;
 	waitingroom "락 릿지 인챈트",0;
+	setwaitingroomen "Rock Ridge Enchant";
 	end;
 }
 
-lasa_in01,188,62,3	script	Howard#rr	4_M_TATIO,{
+// ── 하워드: 락 릿지 코인 교환 ────────────────────────────────
+har_in01,34,81,5	script	하워드::Howard#rr	4_M_TATIO,{
+	.@n$ = needtr("[하워드]", "[Howard]");
 	if (checkweight(1301,1) == 0) {
-		mes "[하워드]";
-		mes "어, 짐을 많이 들고 계시네요.";
-		mes "안 가보는 거야?";
-		mes "가방 무게부터 줄이는 게 어떨까요?";
+		mes .@n$;
+		mes needtr("이런, 짐이 많으시네요. 가방부터 가볍게 하고 오시는 게 어떨까요?", "Err, you are carrying a lot. Why don't you lighten your bag first?");
 		close;
 	}
-	mes "[하워드]";
-	mes "안녕하세요. 무엇을 도와드릴까요?";
+	mes .@n$;
+	mes needtr("어서 오세요. 락 릿지를 도와주신 분들께 특별한 물건을 드리고 있습니다.", "Welcome. I keep special goods for those who help Rock Ridge.");
+	mes needtr("보유 코인: ^4d4dff" + countitem(25250) + "개^000000", "Coins you hold: ^4d4dff" + countitem(25250) + "^000000");
 	next;
-	if (countitem(25250) < 1) {
-		mes "[하워드]";
-		mes "음, 동전이 없으시군요.";
-		mes "먼저 그것들을 모으는 게 어때요?";
+	callfunc "F_NEED_RR_CoinShop";
+	.@size = getarraysize($@rr_shop_id);
+	.@menu$ = "";
+	for (.@i = 0; .@i < .@size; ++.@i)
+		.@menu$ += (countitem(25250) < $@rr_shop_price[.@i] ? "^777777" : "") + getitemname($@rr_shop_id[.@i]) + needtr(" - 코인 " + $@rr_shop_price[.@i] + "개", " - " + $@rr_shop_price[.@i] + " coins") + "^000000:";
+	.@s = select(.@menu$ + needtr("그만둔다", "Cancel")) - 1;
+	if (.@s >= .@size)
+		close;
+	.@id = $@rr_shop_id[.@s];
+	.@price = $@rr_shop_price[.@s];
+	.@have = countitem(25250);
+	mes .@n$;
+	mes mesitemlink(.@id) + needtr(" 말씀이시군요.", ", is it?");
+	mes needtr("가격은 ^4d4dff코인 " + .@price + "개^000000, 가지고 계신 코인은 " + .@have + "개입니다.", "It costs ^4d4dff" + .@price + " coins^000000 and you hold " + .@have + ".");
+	if (.@have < .@price) {
+		mes needtr("^FF0000" + (.@price - .@have) + "개가 부족하네요.^000000 의뢰를 더 도와주시고 다시 들러 주세요.", "^FF0000You are " + (.@price - .@have) + " short.^000000 Please help out a little more and come back.");
 		close;
 	}
-	mes "[하워드]";
-	mes "아, 동전이 있으시군요.";
-	mes "록 릿지를 도와주셔서 감사합니다.";
-	mes "주변을 둘러보고 원하는 게 있는지 찾아보세요.";
+	mes needtr("구매하면 " + (.@have - .@price) + "개가 남습니다. 정말 구매하시겠어요?", "You will have " + (.@have - .@price) + " left. Do you want to buy it?");
 	next;
-	mes "[하워드]";
-	mes "무엇을 드시고 싶으세요?";
-	next;
-	setarray .@data$[0],
-		 24, 15176, "Vigilante Suit",	// <cost>, <item ID>, <item name>
-		 24, 15177, "Elemental Robe",
-		 24, 15178, "Golden Ninja Suit",
-		 24, 15179, "Mine Worker Vest",
-		 24, 15180, "Hippie Clothes",
-		150, 20834, "Drifter's Cape",
-		150, 22131, "Spurred Boots",
-		180, 16060, "Liquor Bottle",
-		300, 26107, "Elder Staff",
-		100, 31140, "Costume Black Cowboy Hat",
-		100, 31141, "Costume Cactus Flower Corsage";
-
-	.@size = getarraysize(.@data$);
-	for ( .@i = 0; .@i < .@size; .@i += 3 )
-		.@menu$ += .@data$[.@i+2] + ":";
-	.@s = ( select(.@menu$) - 1 ) * 3;
-
-	mes "[하워드]";
-	mes mesitemlink( atoi( .@data$[.@s+1] ), false, .@data$[.@s+2] ) + ", 알았어요.";
-	mes " 그럴 겁니다" + .@data$[.@s] + " 록 릿지 코인.";
-	mes "이 상품을 정말로 구매하시겠습니까?";
-	next;
-	if (select( "Yes.", "No." ) == 2) {
-		mes "[하워드]";
-		mes "마음을 정하셨다면 다시 한번 말씀해 주세요.";
+	if (select(needtr("구매한다", "Buy"), needtr("그만둔다", "Cancel")) == 2) {
+		mes .@n$;
+		mes needtr("천천히 고민하시고 다시 말씀해 주세요.", "Take your time and talk to me again.");
 		close;
 	}
-	if (countitem(25250) < atoi(.@data$[.@s])) {
-		mes "[하워드]";
-		mes "동전이 부족합니다.";
-		mes "더 가져오세요.";
+	if (countitem(25250) < .@price || !checkweight(.@id,1)) {
+		mes .@n$;
+		mes needtr("코인이 모자라거나 가방에 자리가 없네요. 코인은 받지 않았습니다.", "You lack the coins or the space. No coins were taken.");
 		close;
 	}
-	mes "[하워드]";
-	mes "자, 여기 있습니다. 즐기세요!";
-	delitem 25250, atoi(.@data$[.@s]);// Rock Ridge Coin
-	getitem atoi(.@data$[.@s+1]),1;
+	delitem 25250, .@price;	// Coin_Of_Rr
+	getitem .@id, 1;
+	mes .@n$;
+	mes needtr("여기 있습니다. 잘 쓰세요!", "There you go. Enjoy!");
 	close;
-	
-Oninit:
+
+OnInit:
 	waitingroom "락 릿지 장비 교환",0;
+	setwaitingroomen "Rock Ridge Exchange";
 	end;
 }
 
--	shop	shotguns_rockridge	-1,13154:-1,13155:-1,13192:-1,13193:-1,13194:-1
--	shop	revolvers_rockridge	-1,13102:-1,13120:-1,13122:-1
--	shop	bullets_rockridge	-1,13200:-1,13221:-1,13222:-1,13228:-1,13229:-1,13230:-1,13231:-1,13232:-1
-
-lasagna,164,125,6	script	Weapon Dealer#rockridge01	1_F_02,{
+// ── 온화한 부인: 걸칠것/액세서리 제니 판매 ───────────────────
+har_in01,24,69,3	script	온화한 부인::Affable Lady#rockridge0	1_F_MERCHANT_02,{
+	.@n$ = needtr("[온화한 부인]", "[Affable Lady]");
 	if (checkweight(1301,3) == 0) {
-		mes "[무기상]";
-		mes "소지품이 너무 많아서 무기를 살 수 없습니다.";
-		mes "먼저 가방 무게부터 줄이세요.";
+		mes .@n$;
+		mes needtr("짐을 그렇게 많이 들고 다니다니 힘이 정말 좋으신가 봐요.", "You must be really strong to carry so much with you.");
+		mes needtr("가방을 비우고 싶다면 보안관 사무실 쪽 광장에 카프라 직원이 있답니다.", "If you want to lighten your bag, there is a Kafra employee on the plaza near the sheriff's office.");
 		close;
 	}
-	mes "[무기상]";
-	mes "저는 엽총, 리볼버, 그리고 총알을 소지하고 다닙니다.";
-	mes "원하시는 물건 종류를 말씀해 주시면 목록을 보여드리겠습니다.";
+	mes .@n$;
+	mes needtr("모험가시군요. 당신처럼 열정 있는 분들을 좋아한답니다.", "You're an adventurer. I like people like you who have passion.");
+	mes needtr("그래서, ^0000CD그것^000000 때문에 오셨나요?", "So, are you here because of ^0000CDit^000000?");
 	next;
-	switch( select( "Shotguns", "Revolvers", "Bullets", "물건을 판매하세요.", "Cancel." ) ) {
-	case 1:
-		mes "[무기상]";
-		mes "산탄총을 둘러보고 싶으신 건가요? 알겠습니다.";
-		mes "좋은 모델 몇 가지를 보여드리겠습니다.";
-		close2;
-		callshop "shotguns_rockridge", 1;
-		end;
-	case 2:
-		mes "[무기상]";
-		mes "권총을 구경하고 싶으신 건가요? 알겠습니다.";
-		mes "방금 괜찮은 모델 몇 명을 데려왔어요.";
-		close2;
-		callshop "revolvers_rockridge", 1;
-		end;
-	case 3:
-		mes "[무기상]";
-		mes "총알을 원하시는군요.";
-		mes "내 총알은 모두 최고급 품질이다.";
-		close2;
-		callshop "bullets_rockridge", 1;
-		end;
-	case 4:
-		mes "[무기상]";
-		mes "물론, 제가 팔 수 있는 물건이 있다면요.";
-		mes "네가 가진 모든 것을 보여줘.";
-		close2;
-		callshop "bullets_rockridge", 2;
-		end;
-	case 5:
-		mes "[무기상]";
-		mes "다시 오세요.";
+	if (select( needtr("그게 뭔가요?", "Because of what?"), needtr("네, 맞습니다.", "I am.") ) == 1) {
+		mes .@n$;
+		mes needtr("흥, 모르는 척하기는요. 락 릿지에서만 살 수 있는 특별한 장비 이야기잖아요.", "Hmpf, don't act like you don't know. I'm talking about the special equipment you can buy in Rock Ridge.");
 		close;
 	}
-
-Oninit:
-	waitingroom "락 릿지 장비 구매",0;
-	end;
+	mes .@n$;
+	mes needtr("후후, ^0000CD어깨에 두를 것^000000과 ^0000CD몸에 달 장신구^000000 중 어느 쪽을 원하세요?", "*Chuckle* Something for your ^0000CDshoulders^000000, or ^0000CDan accessory^000000?");
+	next;
+	switch( select( needtr("걸칠것 (" + callfunc("F_InsertComma", $@RR_ZENY_GARMENT) + " 제니)", "Garments (" + callfunc("F_InsertComma", $@RR_ZENY_GARMENT) + " Zeny)"), needtr("액세서리 (" + callfunc("F_InsertComma", $@RR_ZENY_ACC) + " 제니)", "Accessories (" + callfunc("F_InsertComma", $@RR_ZENY_ACC) + " Zeny)"), needtr("그만둔다", "Cancel") ) ) {
+	case 1:
+		.@cost = $@RR_ZENY_GARMENT;
+		setarray .@item_id[0],20820,20821,20822;
+		break;
+	case 2:
+		.@cost = $@RR_ZENY_ACC;
+		setarray .@item_id[0],28441,28442;
+		break;
+	default:
+		close;
+	}
+	.@size = getarraysize(.@item_id);
+	.@menu$ = "";
+	for (.@i = 0; .@i < .@size; ++.@i)
+		.@menu$ += getitemname(.@item_id[.@i]) + ":";
+	.@s = select(.@menu$ + needtr("무슨 말씀인지 모르겠네요", "I have no idea what you're talking about.")) - 1;
+	if (.@s >= .@size) {
+		mes .@n$;
+		mes needtr("어머, 순진한 분께 괜한 말을 했나 보네요. 못 들은 걸로 해 주세요.", "Oops, I guess you're too innocent to hear what I just said. You should forget it.");
+		close;
+	}
+	mes .@n$;
+	mes mesitemlink(.@item_id[.@s]) + needtr("에 관심이 있으시군요.", " caught your eye, I see.");
+	mes needtr("이름을 누르면 자세한 설명을 볼 수 있어요.", "Click the name for the detailed description.");
+	mes needtr("가격은 ^0000CD" + callfunc("F_InsertComma",.@cost) + " 제니^000000예요. 구매하시겠어요?", "It's ^0000CD" + callfunc("F_InsertComma",.@cost) + " Zeny^000000. Do you want to buy it?");
+	next;
+	if (select( needtr("구매한다", "Buy"), needtr("그만둔다", "Cancel") ) == 2) {
+		mes .@n$;
+		mes needtr("이 장비들에는 저마다 사연이 있답니다. 다른 사람에게는 비밀로 하고, 꼭 다시 오세요.", "Each piece has a story to tell. Keep it a secret, and promise me you'll be back.");
+		close;
+	}
+	if (Zeny < .@cost) {
+		mes .@n$;
+		mes needtr("어머나, 제니가 모자라네요. 저는 늘 여기 있으니 나중에 다시 오세요.", "Uh-oh, you don't have enough money. Come back later. I'll always be here.");
+		close;
+	}
+	if (!checkweight(.@item_id[.@s],1)) {
+		mes .@n$;
+		mes needtr("가방에 자리가 없네요. 제니는 받지 않았어요.", "Your bag is full. No Zeny was taken.");
+		close;
+	}
+	Zeny = Zeny - .@cost;
+	getitem .@item_id[.@s],1;
+	mes .@n$;
+	mes needtr("여기 " + getitemname(.@item_id[.@s]) + "예요. 더 필요하면 언제든 오세요. 후후.", "Here's your " + getitemname(.@item_id[.@s]) + ". Come back if you want more. *Chuckle*");
+	close;
 }
