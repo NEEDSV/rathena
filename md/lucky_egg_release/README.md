@@ -44,6 +44,7 @@ python tools/need_lucky_egg_release.py stage2 --release 2026-10-16 --only wiki -
 - 위키 행 순서: 배지 있는 행 → 확률 오름차순 → 이름(`[` → 한글 → 그 밖).
   - 기존 행알 문서 37개 중 34개가 바이트까지 똑같이 재현된다. 나머지 3개는 원래 수작업 예외다.
 - KR lub 비교에서 이번 알이 아닌 상자가 바뀌면 `[NOTE]`로 알려 준다. 서버 구성품이 클라 표시보다 최신이라는 뜻이다.
+- 상자 목록 `NEEDResoruce/probability_targets.yml`이 없거나 비어 있으면, 또는 기존 상자가 지워지게 되면 KR/EN 단계가 멈춘다. 일부러 지울 상자는 목록에서 `Enabled: false`로 적는다. 이 파일은 git에 없으니 PC를 옮길 때 따로 복사한다.
 - 기본 실행에 Donation 목록과 아이콘 생성이 포함된다. 이 부분만 재생성할 때는 `stage2 --release <시작일> --only donation --apply`를 사용한다. `lucky_egg_db`에서 `ShowRate: true`인 알과 기존 출시 묶음의 역대 구성품을 사용한다. 기본 GRF가 다른 위치에 있으면 `NEED_DONATION_BASE_GRF`를 작업 PC 환경에 한 번 설정한다.
 - **대장장이의 축복(6635)은 5% 규칙** (2026-11-28 운영자): 신규 알 그룹에 대축이 있으면 Rate가 그 SubGroup 합계의 정확히 5%여야 한다.
   - 다르면 stage2와 gpf가 `[경고]`를 크게 출력하고, stage2 결과표에 `대축 5%  WARN`이 남는다. 작업은 멈추지 않는다.
