@@ -591,7 +591,9 @@ har_in01,20,30,5	script	아이어트 워프#har_in01::Wyatt Warp#har_in01	4_M_YATTWARP
 		next;
 		mes needtr("[아이어트 워프]", "[Wyatt Warp]");
 		mes needtr("하지만 그건 임시방편일 뿐이네.", "But that's just temporary.");
+		setpcblock PCBLOCK_NPC, true;
 		sleep2 1000;
+		setpcblock PCBLOCK_NPC, false;
 		npctalk needtr("광산도 되찾아야 한다!", "We have to reclaim the mine too!"), "Ivoka Skudi#rr03", bc_self;
 		mes needtr("그렇지. 광산도 되찾아야 하네.", "That's right. We have to reclaim the mine too.");
 		next;
@@ -893,7 +895,9 @@ har_in01,14,24,5	script	이보카 스쿠디#rr03::Ivoka Skudi#rr03	4_M_EVOKASCUDI,{
 		mes needtr("뻔하지만 아주 그럴듯하지 않나?", "It's a cliche, but totally convincing, isn't it?");
 		next;
 		npctalk needtr("하지만 놈들이 그럴 리가 없네. 배신하느니 차라리 마을을 습격해서라도 두목을 구하려 들 걸세.", "But they would never do that. They'd rather raid our village to save him than betray him."), "Wyatt Warp#har_in01", bc_self;
+		setpcblock PCBLOCK_NPC, true;
 		sleep2 2000;
+		setpcblock PCBLOCK_NPC, false;
 		mes needtr("[이보카 스쿠디]", "[Ivoka Skudi]");
 		mes needtr("아, 일리 있군. 그쪽이 더 그럴듯하지?", "Ah, you have a point. And that's more plausible, isn't it?");
 		mes needtr("그래서 네가 나서 줘야 한다, 모험가.", "And this is where you come into play, Adventurer.");
@@ -941,7 +945,9 @@ har_in01,14,24,5	script	이보카 스쿠디#rr03::Ivoka Skudi#rr03	4_M_EVOKASCUDI,{
 		mes needtr("[아이어트 워프]", "[Wyatt Warp]");
 		mes needtr("자, 그럼 죠니부터 손을 좀 봐 줄까?", "Now, let's take care of Johnny first, shall we?");
 		mes needtr("알버트의 첩자가 지하실을 들락거리고 있네.", "Albert's spy has been going in and out of the basement.");
+		setpcblock PCBLOCK_NPC, true;
 		sleep2 1000;
+		setpcblock PCBLOCK_NPC, false;
 		npctalk needtr("그래, 그놈을 역으로 이용하면 되겠군.", "Yes, and we can use him to our advantage."), "Wyatt Warp#har_in01", bc_self;
 		next;
 		mes needtr("[아이어트 워프]", "[Wyatt Warp]");
@@ -1136,7 +1142,9 @@ har_in01,89,26,5	script	죠니 제임스#har_in01::Johnny James#har_in01	4_M_JOHNNYJA
 		mes needtr("쪽지는 받았나?", "Has he passed you a note?");
 		mes needtr("하다못해 영치금이라도 넣어 주던가?", "Has he at least made an inmate deposit for you?");
 		npctalk "...", "", bc_self;
+		setpcblock PCBLOCK_NPC, true;
 		sleep2 2000;
+		setpcblock PCBLOCK_NPC, false;
 		next;
 		npctalk needtr("좋아, 이렇게 하지.", "Tell you what."), "", bc_self;
 		mes needtr("[죠니 제임스]", "[Johnny James]");
@@ -1291,7 +1299,10 @@ rockrdg1,156,312,3	script	운행을 멈춘 화물열차::Unmoving Freight Train#	4_ENERGY
 		npctalk needtr("아, 보안관 나리가 오셨군. 옆에 그놈은 누구야? 난 시장하고 이야기하고 싶다고 했을 텐데.", "Ah, the sheriff's here. Who's that with you? I told you I wanted to talk to the mayor."), "Johnny James#revt04", bc_self;
 		sleep2 2500;
 		npctalk needtr("광석이랑 광산을 되찾고 싶지 않은 모양이지, 엉?", "Don't you want your ores and mine back, hmm?"), "Johnny James#revt04", bc_self;
-		if (select( needtr("본사에서 나왔다.", "I'm from Headquarters."), needtr("내가 시장이다.", "I'm the mayor.") ) == 1)
+		setpcblock PCBLOCK_NPC, false;	// NEED: 여기서 취소해도 다시 시작할 수 있게 차단을 먼저 풉니다
+		.@s = select( needtr("본사에서 나왔다.", "I'm from Headquarters."), needtr("내가 시장이다.", "I'm the mayor.") );
+		setpcblock PCBLOCK_NPC, true;
+		if (.@s == 1)
 			unittalk getcharid(3), needtr("" + strcharinfo(0) + " : 이번 협상 때문에 본사에서 여기까지 왔다.", "" + strcharinfo(0) + " : I came all the way from Headquarters for this meeting."), bc_self;
 		else
 			unittalk getcharid(3), needtr("" + strcharinfo(0) + " : 소식이 영 늦는군. 이제 내가 시장이다.", "" + strcharinfo(0) + " : You don't keep up with the news, do you? I'm the mayor now."), bc_self;
@@ -1569,7 +1580,9 @@ rockrdg2,347,216,5	script	숀 맥커디#rockrdg2::Shawn McCurdy#rockrdg2	4_M_SEANMCC
 		if (rock_main_quest == 11) {
 			mes needtr("[숀 맥커디]", "[Shawn McCurdy]");
 			mes needtr("으악! 누, 누구야?", "Wah! Who are you?");
+			setpcblock PCBLOCK_NPC, true;
 			sleep2 1000;
+			setpcblock PCBLOCK_NPC, false;
 			unittalk getcharid(3), needtr("" + strcharinfo(0) + " : 진정하세요. 저예요.", "" + strcharinfo(0) + " : Take it easy. It's me."), bc_self;
 			next;
 			mes needtr("[숀 맥커디]", "[Shawn McCurdy]");
@@ -2127,7 +2140,9 @@ rockrdg2,295,309,3	script	알버트 포드#rockrdg2::Albert Ford#rockrdg2	4_M_ALBERTF
 		next;
 		mes needtr("[알버트 포드]", "[Albert Ford]");
 		mes needtr("시간이 필요해.", "I need time.");
+		setpcblock PCBLOCK_NPC, true;
 		sleep2 2000;
+		setpcblock PCBLOCK_NPC, false;
 		unittalk .@account_id, needtr("" + .@player_name$ + " : 시간 없어. 죠니가 거래해서 감옥을 빠져나올걸.", "" + .@player_name$ + " : We don't have time. Johnny will buy his way out of jail."), bc_self;
 		mes needtr("...좋아, 그 배신자 걱정은 이제 그만하겠어.", "...Alright, we're not going to worry about that traitor anymore.");
 		next;
@@ -2250,7 +2265,9 @@ rockrdg2,295,309,3	script	알버트 포드#rockrdg2::Albert Ford#rockrdg2	4_M_ALBERTF
 		mes needtr("이번엔 또 무슨 짓을 하려는 거야?", "What are you trying to do this time?");
 		next;
 		specialeffect EF_HIT2;
+		setpcblock PCBLOCK_NPC, true;
 		sleep2 2000;
+		setpcblock PCBLOCK_NPC, false;
 
 		if (countitem(25278) >= 5 && countitem(25283) >= 5) {
 			delitem 25283,5;// BrownMuffler
@@ -4511,9 +4528,11 @@ harboro2,164,80,5	script	데몬#srdg01::Demon#srdg01	4_M_NFMAN,{
 	case 2:
 		mes needtr("[데몬]", "[Demon]");
 		mes needtr("어이, 애송이! 또 보니 정말 반갑네. 네가 가져온 재료로 만든 폭탄은 지금 숙성 중이야. 와인이랑 폭탄은 묵힐수록 좋아진다는 거 알아?", "Hey, kiddo! It's very nice to see you again. The bomb I made with the materials you brought is in the aging process. Did you know wine and bombs get better the older they are?");
+		setpcblock PCBLOCK_NPC, true;
 		sleep2 1000;
 		npctalk needtr("오래된 폭탄은 나쁜 폭탄이라며...", "You said old bombs are bad bombs."), "Midnight#srdg01", bc_self;
 		sleep2 1000;
+		setpcblock PCBLOCK_NPC, false;
 		npctalk needtr("그건 그냥 말이 그렇다는 거지.", "That was just a figure of speech."), "", bc_self;
 		next;
 		mes needtr("[데몬]", "[Demon]");
@@ -4588,11 +4607,13 @@ harboro2,164,80,5	script	데몬#srdg01::Demon#srdg01	4_M_NFMAN,{
 		mes needtr("어차피 얼마쯤은 나올 텐데... 콩이 불쌍해. 너같이 못된 놈한테 먹히다니, 화날 거야.", "Some of it has to come out of you eventually. Poor beans. They'd be angry to be eaten by jerks like you.");
 		emotion ET_HNG;
 		npctalk needtr("야, 말이 심하잖아. 내가 못된 놈 소리나 들으려고 널 살려준 줄 알아?", "Hey, that's not nice. I didn't save you, just so you could call me a jerk."), "", bc_self;
+		setpcblock PCBLOCK_NPC, true;
 		sleep2 1500;
 		npctalk needtr("미안. 미안하다고. 이제 됐어?", "I'm sorry. I'm sorry. Happy now?"), "Midnight#srdg01", bc_self;
 		sleep2 1500;
 		npctalk needtr("좀 더 다정하게 말해봐. 나 섬세한 남자라고.", "You'd better be nicer than that. I'm a sensitive guy."), "", bc_self;
 		sleep2 1500;
+		setpcblock PCBLOCK_NPC, false;
 		npctalk needtr("다정하게... 알았어.", "Be nicer, got it."), "Midnight#srdg01", bc_self;
 		next;
 		emotion ET_SURPRISE;
@@ -4609,7 +4630,9 @@ harboro2,164,80,5	script	데몬#srdg01::Demon#srdg01	4_M_NFMAN,{
 		next;
 		mes needtr("[데몬]", "[Demon]");
 		mes needtr("게다가 거친 일에도 익숙해 보이잖아? 잘 달리게 생긴 몸에, 뭐 하나 놓치지 않을 것 같은 날카로운 눈. 난 이런 애가 마음에 들어.", "Plus, doesn't he look like he's used to rough things? He has a runner's body and keen eyes that miss nothing. I like kids like him.");
+		setpcblock PCBLOCK_NPC, true;
 		sleep2 1000;
+		setpcblock PCBLOCK_NPC, false;
 		npctalk needtr("내 다섯 살 때를 보는 것 같다니까. 믿어도 될 것 같아.", "He reminds me of myself when I was five. I think we could trust him."), "", bc_self;
 		next;
 		mes needtr("[데몬]", "[Demon]");
@@ -4635,7 +4658,9 @@ harboro2,164,80,5	script	데몬#srdg01::Demon#srdg01	4_M_NFMAN,{
 		mes needtr("[데몬]", "[Demon]");
 		mes needtr("우리한테 아주 끝내주는 계획이 있거든.", "We've got a great plan.");
 		npctalk needtr("끝내주진 않아... 계획은 맞지만.", "It's not great, but a plan, all right."), "Midnight#srdg01", bc_self;
+		setpcblock PCBLOCK_NPC, true;
 		sleep2 1000;
+		setpcblock PCBLOCK_NPC, false;
 		npctalk needtr("너 나한테 왜 이래?", "Why are you doing this to me?"), "", bc_self;
 		next;
 		emotion ET_STARE;
@@ -4661,7 +4686,9 @@ harboro2,164,80,5	script	데몬#srdg01::Demon#srdg01	4_M_NFMAN,{
 		next;
 		mes needtr("[데몬]", "[Demon]");
 		mes needtr("아니지. 난 우리의 위대한 계획에 끼워주겠다는 거야. 아무튼 애송이, 여기서 동쪽에 있는 광산 알지? 원래는 골드 문의 것이었는데...", "No. I'm asking you to be in on our great plan. Anyway, you know the mine east of here? It used to belong to Gold Moon?");
+		setpcblock PCBLOCK_NPC, true;
 		sleep2 1000;
+		setpcblock PCBLOCK_NPC, false;
 		npctalk needtr("거기까지 거슬러 올라가려고? 밤새 걸리겠다...", "You're going to go back that far? It's going to take all night."), "Midnight#srdg01", bc_self;
 		next;
 		mes needtr("[데몬]", "[Demon]");
@@ -4685,11 +4712,13 @@ harboro2,164,80,5	script	데몬#srdg01::Demon#srdg01	4_M_NFMAN,{
 		next;
 		mes needtr("[데몬]", "[Demon]");
 		mes needtr("밥도 맛있었지. 난 감옥에 가기 전엔 콩을 싫어했거든. 그런데 거기서 먹은 콩의 반만큼이라도 맛있는 콩은 아직 못 먹어봤어.", "I liked the food, too. I hated beans until I went to jail. All the beans I've eaten aren't half as good as those I ate in there.");
+		setpcblock PCBLOCK_NPC, true;
 		sleep2 1000;
 		npctalk needtr("언제든 다시 들어가면 되잖아.", "You could always go back, you know."), "Midnight#srdg01", bc_self;
 		sleep2 1500;
 		npctalk needtr("그럴까? 너도 같이 가자.", "I do. You could come with me."), "", bc_self;
 		sleep2 1500;
+		setpcblock PCBLOCK_NPC, false;
 		npctalk "...", "Midnight#srdg01", bc_self;
 		next;
 		select(needtr("감옥에는 왜 갔어요?", "Why did you go to jail?"));
@@ -4701,7 +4730,9 @@ harboro2,164,80,5	script	데몬#srdg01::Demon#srdg01	4_M_NFMAN,{
 		next;
 		mes needtr("[데몬]", "[Demon]");
 		mes needtr("왜, 안 돼? 내가 얼마나 좋아하는 얘긴데. 애송이, 너도 듣고 싶지?", "Why not? I loved that story. You want to hear it, don't you?");
+		setpcblock PCBLOCK_NPC, true;
 		sleep2 1000;
+		setpcblock PCBLOCK_NPC, false;
 		unittalk .@account_id, needtr("" + .@player_name$ + " : 그럼요.", "" + .@player_name$ + " : Sure."), bc_self;
 		next;
 		mes needtr("[데몬]", "[Demon]");
@@ -4709,7 +4740,9 @@ harboro2,164,80,5	script	데몬#srdg01::Demon#srdg01	4_M_NFMAN,{
 		next;
 		mes "[" + .@player_name$ + "]";
 		mes needtr("폭죽 만드는 사람이요?", "Firecracker maker?");
+		setpcblock PCBLOCK_NPC, true;
 		sleep2 1000;
+		setpcblock PCBLOCK_NPC, false;
 		npctalk needtr("귀엽네...", "He's cute."), "Midnight#srdg01", bc_self;
 		next;
 		mes needtr("[데몬]", "[Demon]");
@@ -4740,7 +4773,9 @@ harboro2,164,80,5	script	데몬#srdg01::Demon#srdg01	4_M_NFMAN,{
 		emotion ET_FRET;
 		mes needtr("[데몬]", "[Demon]");
 		mes needtr("아니, 못 버텨. 넌 그 자리에 없었잖아. 아무튼 그 소들이 내 폭탄으로 광석 열차를 날려버리고 광산을 차지했어. 그 뒤에 난 어떻게 됐게?", "No, I couldn't have stood my ground. You weren't there. Anyway, those buffaloes used my bombs to blow up the ore train and take over the mine. Guess what happened to me afterward.");
+		setpcblock PCBLOCK_NPC, true;
 		sleep2 1000;
+		setpcblock PCBLOCK_NPC, false;
 		unittalk .@account_id, needtr("" + .@player_name$ + " : 모르겠어요.", "" + .@player_name$ + " : I can't."), bc_self;
 		next;
 		mes needtr("[데몬]", "[Demon]");
@@ -4752,7 +4787,9 @@ harboro2,164,80,5	script	데몬#srdg01::Demon#srdg01	4_M_NFMAN,{
 		mes needtr("[데몬]", "[Demon]");
 		mes needtr("거기서 누굴 만났게? 바로 이 녀석이야. 열차가 폭발할 때 휘말렸는데, 그 매정한 소들이 죽든 말든 버리고 가버린 거지.", "And guess who I met there: this guy. He was caught in the explosion that blew up the train, and those heartless buffaloes left him to die.");
 		unittalk .@account_id, needtr("" + .@player_name$ + " : 세상에, 맙소사.", "" + .@player_name$ + " : Holy crap."), bc_self;
+		setpcblock PCBLOCK_NPC, true;
 		sleep2 1000;
+		setpcblock PCBLOCK_NPC, false;
 		emotion ET_OK;
 		npctalk needtr("그래, 맙소사지.", "Holy crap, yeah."), "", bc_self;
 		next;
@@ -4776,12 +4813,14 @@ harboro2,164,80,5	script	데몬#srdg01::Demon#srdg01	4_M_NFMAN,{
 		mes needtr("[데몬]", "[Demon]");
 		mes needtr("그 얘긴 하고 싶지 않아. 멍청한 실수를 너무 많이 했거든. 전혀 나답지 않게 말이야. 그래서 이 어둡고 눅눅한 데 숨어 지내게 된 거고.", "I don't want to talk about it. I made so many stupid mistakes, which wasn't like me at all. That's why we were hiding out in this dark, dank place.");
 		npctalk needtr("완전 너다웠는데.", "That was totally like you."), "Midnight#srdg01", bc_self;
+		setpcblock PCBLOCK_NPC, true;
 		sleep2 2000;
 		emotion ET_OK;
 		npctalk needtr("그래, 그래. 나도 사랑해.", "Yeah, yeah. I love you, too."), "", bc_self;
 		sleep2 1500;
 		npctalk needtr("언젠가 네 이빨을 몽땅 뽑아버릴 거야...", "One day, I'm just going to pull out all of your teeth."), "Midnight#srdg01", bc_self;
 		sleep2 1500;
+		setpcblock PCBLOCK_NPC, false;
 		emotion ET_KIK;
 		npctalk needtr("들었지? 저게 저 녀석 나름의 사랑한다는 말이야.", "Hear that? That's his way of saying he loves me."), "", bc_self;
 		next;
@@ -4898,9 +4937,11 @@ harboro2,164,80,5	script	데몬#srdg01::Demon#srdg01	4_M_NFMAN,{
 		mes needtr("[데몬]", "[Demon]");
 		mes needtr("이 정도면 밤새 작업할 수 있겠어.", "This is enough to keep me awake all night.");
 		npctalk needtr("미드나잇, 내가 일하는 동안 넌 눈 좀 붙여둬.", "Midnight, you'd better catch some z's while I work."), "", bc_self;
+		setpcblock PCBLOCK_NPC, true;
 		sleep2 1000;
 		npctalk needtr("나도 도울게. 그게 더 빠르잖아.", "Let me help. It'll be quicker."), "Midnight#srdg01", bc_self;
 		sleep2 1500;
+		setpcblock PCBLOCK_NPC, false;
 		npctalk needtr("...이야. 너 진짜 날 좋아하는구나?", "...Wow. You really like me, don't you?"), "", bc_self;
 		next;
 		mes needtr("[데몬]", "[Demon]");
