@@ -1,7 +1,8 @@
 """NEED Q&A bot (@ask) - relay half.
 
 The map-server sends one question (CP949) over the same loopback link as chat translation; this
-module answers it from the guide document and returns display lines for that one player.
+module answers it from the guide document, and from the official website posts when need_qa_posts.py
+exports them, and returns display lines for that one player.
 
 It is separate from translation on purpose: its own on/off switch, backend (mock by default, so
 a live translator does not make the bot live), API key if wanted, budget, per-player daily limit
@@ -9,6 +10,7 @@ and ledger table. Question text is never written to the ledger or the log.
 """
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import re
@@ -26,7 +28,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULTS = {
     "enabled": "0", "backend": "mock", "model": "claude-haiku-5-5", "max_tokens": "600", "effort": "low",
     "api_timeout_s": "10", "max_concurrency": "4", "guide_path": "qa_guide.md", "max_guide_chars": "60000",
-    "daily_usd": "1", "month_usd": "20", "user_per_day": "20", "global_per_min": "30",
+    "posts_path": "", "max_posts_chars": "30000", "posts_max_age_hours": "6",
+    "daily_usd": "5", "month_usd": "100", "user_per_day": "20", "global_per_min": "30",
     "line_bytes": "90", "max_lines": "6", "cache_minutes": "60",
     "price_input": "0.10", "price_output": "0.50", "price_cache_write": "0.125", "price_cache_read": "0.01",
 }
@@ -44,6 +47,18 @@ Rules:
 6. Write plain text for a narrow game chat window: at most 4 short sentences or 5 short lines, no markdown, no tables, no emoji.
 7. <now> is the current server date, weekday and hour. Use it to tell whether something in the guide has not started, is running or is over, and what "today" or "this week" means. The exact minute is not known; for the exact time, point to the @time command.
 """
+
+# added only while website posts are loaded
+POSTS_RULES = """
+The official website posts between <posts> and </posts> count as part of the guide. The first line of a post is its number, board, date and title.
+- The guide describes the server as it is now. If a post disagrees with the guide, follow the guide. If posts disagree with each other, follow the later one. Patch notes tell what changed on their date.
+- When one post is the main basis of your answer, or tells more about what was asked, add a last line with only its number, for example: SOURCE: 3
+- Give at most one SOURCE line, and none when no post fits. Never write a web address yourself: the address of the post is added after your answer.
+"""
+
+POST_LINK = "needro.win/post/"
+POST_ID = re.compile(r"[a-f0-9]{32}")
+SOURCE_LINE = re.compile(r"^\W*SOURCE\s*:\s*#?(\d{1,3})?.*$", re.I | re.M)
 
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 TAG = re.compile(r"</?[A-Za-z][^<>]{0,100}>")		# game markup such as <ITEML> or <NAVI>
@@ -75,6 +90,70 @@ class Guide:
             log.error("qa guide %s cannot be read: %s", self.path, type(e).__name__)
             self.mtime, self.cached = None, ""
         return self.cached
+
+
+class Posts:
+    """Official website posts exported by need_qa_posts.py. Optional: without them the guide alone answers."""
+
+    def __init__(self, path, max_chars, max_age_hours):
+        self.path = (path if os.path.isabs(path) else os.path.join(HERE, path)) if path else ""
+        self.max_chars = max_chars
+        self.max_age = max_age_hours * 3600
+        self.mtime = None
+        self.generated = 0
+        self.loaded = []
+        self.problem = None
+
+    def _warn(self, problem):
+        if problem and problem != self.problem:		# once, not for every question
+            log.warning("qa posts: %s", problem)
+        self.problem = problem
+
+    def _load(self):
+        with open(self.path, encoding="utf-8") as f:
+            data = json.load(f)
+        generated = int(data["generated"])
+        posts, used, dropped = [], 0, 0
+        for p in data["posts"]:
+            if not POST_ID.fullmatch(p["id"]):
+                raise ValueError("bad post id")
+            head = "%s, %s, %s" % (p["board"], p["date"], p["title"])
+            text = ("%s\n%s" % (head, p["text"])).replace("<", "(").replace(">", ")")
+            if used + len(text) > self.max_chars:		# whole posts only; the exporter puts the important ones first
+                dropped += 1
+                continue
+            used += len(text)
+            posts.append((p["id"], p["title"], text))
+        self.generated, self.loaded = generated, posts
+        self._warn("%d posts do not fit in max_posts_chars=%d and are left out" % (dropped, self.max_chars) if dropped else None)
+
+    def current(self, now):
+        """[(id, title, text)]; empty when off, unreadable or too old (a withdrawn post must not live on)."""
+        if not self.path:
+            return []
+        try:
+            mtime = os.stat(self.path).st_mtime_ns
+            if mtime != self.mtime:
+                self._load()
+                self.mtime = mtime
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            self.mtime, self.loaded = None, []
+            self._warn("%s cannot be used: %s" % (self.path, type(e).__name__))
+            return []
+        if now - self.generated > self.max_age:
+            self._warn("the export is older than %g hours: not used, is need_qa_posts.py running?" % (self.max_age / 3600))
+            return []
+        return self.loaded
+
+
+def split_source(text, count):
+    """(answer without SOURCE lines, index of the post or None). Only a number that exists counts."""
+    index = None
+    for m in SOURCE_LINE.finditer(text):
+        n = int(m.group(1) or 0)
+        if index is None and 1 <= n <= count:
+            index = n - 1
+    return SOURCE_LINE.sub("", text), index
 
 
 # ---------------------------------------------------------------- answer -> chat lines
@@ -136,6 +215,12 @@ def format_answer(text, line_bytes, max_lines):
     return "\n".join(lines).encode(nct_text.CP)
 
 
+def source_lines(post, korean, line_bytes):
+    """Two lines, title and address. The address comes from the export, never from the model."""
+    title = nct_text.encode_cut(("홈페이지 글: " if korean else "Website post: ") + _clean_line(post[1]), line_bytes)
+    return b"\n" + title + b"\n" + (POST_LINK + post[0]).encode("ascii")
+
+
 # ---------------------------------------------------------------- the bot
 
 class QA:
@@ -161,6 +246,7 @@ class QA:
         self.max_lines = max(1, min(q.getint("max_lines"), 8))
         self.cache_minutes = q.getfloat("cache_minutes")
         self.guide = Guide(q.get("guide_path"), q.getint("max_guide_chars"))
+        self.posts = Posts(q.get("posts_path").strip(), q.getint("max_posts_chars"), q.getfloat("posts_max_age_hours"))
         self.sem = asyncio.Semaphore(q.getint("max_concurrency"))
         self.reserved = 0			# micro-USD reserved by calls in progress
         self.window = [0.0, 0]
@@ -215,7 +301,12 @@ class QA:
 
         # the hour is part of the key: "is the siege on?" must not get the answer of the hour before
         now = nct_store.hour_kst(now_dt)
-        key = "qa:" + hashlib.sha256("\n".join((guide, now, question.lower())).encode("utf-8")).hexdigest()
+        posts = self.posts.current(now_dt.timestamp())
+        rules = SYSTEM_RULES + (POSTS_RULES if posts else "")
+        system = rules + "\n<guide>\n" + guide + "\n</guide>"
+        if posts:
+            system += "\n<posts>\n" + "\n\n".join("[%d] %s" % (i + 1, p[2]) for i, p in enumerate(posts)) + "\n</posts>"
+        key = "qa:" + hashlib.sha256("\n".join((system, now, question.lower())).encode("utf-8")).hexdigest()
         if self.cache_minutes > 0:
             cached = self.store.cache_get(key, self.cache_minutes / 1440.0)
             if cached is not None:
@@ -227,7 +318,6 @@ class QA:
             self.store.qa_add(now_dt, cid, "quota_global")
             return "quota", b""
 
-        system = SYSTEM_RULES + "\n<guide>\n" + guide + "\n</guide>"
         # worst case before the call: a token is never smaller than a byte
         in_max = len(system.encode("utf-8")) + len(question.encode("utf-8")) + 200
         est = int(in_max * max(self.prices["input"], self.prices["cache_write"]) + self.max_tokens * self.prices["output"]) + 1
@@ -246,13 +336,13 @@ class QA:
                 self.store.qa_add(now_dt, cid, "timeout_queue")
                 return "timeout", b""
             try:
-                return await self._call(cid, system, question, now, key, deadline)
+                return await self._call(cid, system, question, now, posts, key, deadline)
             finally:
                 self.sem.release()
         finally:
             self.reserved -= est
 
-    async def _call(self, cid, system, question, now, key, deadline):
+    async def _call(self, cid, system, question, now, posts, key, deadline):
         remaining = deadline - time.monotonic()
         if remaining < 0.3:
             self.store.qa_add(self.clock.now(), cid, "timeout_queue")
@@ -267,9 +357,13 @@ class QA:
                           int((time.monotonic() - started) * 1000), res.request_id)
 
         if res.status == "ok":
-            out = format_answer(res.text, self.line_bytes, self.max_lines)
+            text, source = split_source(res.text, len(posts))
+            # the map-server shows 8 lines: keep two for the source
+            out = format_answer(text, self.line_bytes, self.max_lines if source is None else min(self.max_lines, 6))
             if not out:
                 return "error", b""
+            if source is not None:
+                out += source_lines(posts[source], nct_text.detect(question) == "ko", self.line_bytes)
             if self.cache_minutes > 0:
                 self.store.cache_put(key, "qa", out.decode(nct_text.CP))
             return "ok", out

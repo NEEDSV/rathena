@@ -117,6 +117,8 @@ class MockBackend:
             text = "(MOCK) 질문을 받았습니다: %s\n가짜 응답 모드라서 안내 문서는 읽지 않습니다." % question
         else:
             text = "(MOCK) Question received: %s\nMock mode does not read the guide." % question
+        if "MOCKSOURCE" in question:		# try-out of the website post lines
+            text += "\nSOURCE: 1"
         return BackendResult("ok", text=text, usage=usage, request_id="mock-%d" % self.calls)
 
 

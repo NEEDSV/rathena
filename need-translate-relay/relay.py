@@ -596,6 +596,10 @@ def cmd_qa(relay, action):
     print("blocked    : auth %s / console limit month %s" % (relay.store.get("qa_auth_block") == "1", relay.store.get("qa_console_block_month") or "-"))
     print("spent      : today $%.4f of $%.2f, month $%.4f of $%.2f" % (day / 1e6, q.cap_day / 1e6, month / 1e6, q.cap_month / 1e6))
     print("guide      : %s (%d characters)" % (q.guide.path, len(q.guide.text())))
+    posts = q.posts.current(relay.clock.now().timestamp())
+    print("posts      : %s" % ("%d posts, %d characters, exported %s" % (
+        len(posts), sum(len(p[2]) for p in posts), kst(datetime.fromtimestamp(q.posts.generated, nct_store.KST))) if posts
+        else q.posts.problem or "off ([qa] posts_path is empty)"))
 
 
 def cmd_ask(cfg, question, user, live_ok):
