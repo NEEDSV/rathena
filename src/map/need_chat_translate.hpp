@@ -41,7 +41,7 @@ enum e_need_ct_chan : uint8 {
 #define NCT_CMD_ALERT         0x7B21	// relay -> map : level.B pad.3B msg.?B
 #define NCT_CMD_STATS         0x7B30	// map -> relay : version.W count.W value.L * count
 // NEED Q&A bot (need_qa.cpp) shares this link. An older relay ignores ASK and never sends ANSWER.
-#define NCT_CMD_ASK           0x7B40	// map -> relay : req_id.L char_id.L deadline_ms.L lang.B pad.3B text.?B
+#define NCT_CMD_ASK           0x7B40	// map -> relay : req_id.L account_id.L deadline_ms.L lang.B pad.3B text.?B
 #define NCT_CMD_ANSWER        0x7B41	// relay -> map : req_id.L status.B flags.B reserved.W text.?B ('\n' between lines)
 
 #define NCT_REQ_HEADER   20

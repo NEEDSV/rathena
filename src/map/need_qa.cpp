@@ -29,21 +29,22 @@ static constexpr size_t NQA_MAX_INFLIGHT = 32;	// questions waiting for an answe
 static constexpr int32 NQA_MAX_LINES = 8;		// answer lines shown (the relay already wraps and caps)
 
 struct s_nqa_pending {
-	uint32 char_id;
+	uint32 account_id;	// limits count per account, so that changing characters does not reset them
+	uint32 char_id;		// the answer goes only to the character that asked
 	t_tick expire;
 };
 
 static std::unordered_map<uint32, s_nqa_pending> nqa_pending;	// req_id -> asker
-static std::unordered_map<uint32, t_tick> nqa_last;				// char_id -> when it last asked
+static std::unordered_map<uint32, t_tick> nqa_last;				// account_id -> when it last asked
 static uint32 nqa_next_req_id = 1;
 
 static int32 nqa_ui_lang( const map_session_data* sd ){
 	return sd->need_lang == NEED_LANG_EN ? 1 : 0;
 }
 
-static bool nqa_is_waiting( uint32 char_id ){
+static bool nqa_is_waiting( uint32 account_id ){
 	for( const auto& pair : nqa_pending ){
-		if( pair.second.char_id == char_id )
+		if( pair.second.account_id == account_id )
 			return true;
 	}
 	return false;
@@ -80,15 +81,15 @@ int32 need_qa_cmd_ask( int32 fd, map_session_data* sd, const char* message ){
 		return 0;
 	}
 
-	uint32 cid = sd->status.char_id;
+	uint32 aid = sd->status.account_id;
 	t_tick now = gettick();
 
-	if( nqa_is_waiting( cid ) ){
+	if( nqa_is_waiting( aid ) ){
 		clif_displaymessage( fd, NQA_S_WAITING[l] );
 		return 0;
 	}
 
-	auto last = nqa_last.find( cid );
+	auto last = nqa_last.find( aid );
 
 	if( last != nqa_last.end() && DIFF_TICK( now, last->second ) < static_cast<t_tick>( battle_config.need_qa_cooldown ) * 1000 ){
 		clif_displaymessage( fd, NQA_S_COOLDOWN[l] );
@@ -117,7 +118,7 @@ int32 need_qa_cmd_ask( int32 fd, map_session_data* sd, const char* message ){
 	WFIFOW( relay, 0 ) = NCT_CMD_ASK;
 	WFIFOW( relay, 2 ) = flen;
 	WFIFOL( relay, 4 ) = req_id;
-	WFIFOL( relay, 8 ) = cid;
+	WFIFOL( relay, 8 ) = aid;
 	WFIFOL( relay, 12 ) = battle_config.need_qa_timeout;
 	WFIFOB( relay, 16 ) = static_cast<uint8>( l );
 	WFIFOB( relay, 17 ) = 0;
@@ -125,8 +126,8 @@ int32 need_qa_cmd_ask( int32 fd, map_session_data* sd, const char* message ){
 	memcpy( WFIFOP( relay, NCT_ASK_HEADER ), text, len );
 	WFIFOSET( relay, flen );
 
-	nqa_pending[req_id] = { cid, now + battle_config.need_qa_timeout };
-	nqa_last[cid] = now;
+	nqa_pending[req_id] = { aid, sd->status.char_id, now + battle_config.need_qa_timeout };
+	nqa_last[aid] = now;
 	clif_displaymessage( fd, NQA_S_SENT[l] );
 	return 0;
 }

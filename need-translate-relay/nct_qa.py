@@ -53,7 +53,7 @@ POSTS_RULES = """
 The official website posts between <posts> and </posts> count as part of the guide. The first line of a post is its number, board, date and title.
 - The guide describes the server as it is now. If a post disagrees with the guide, follow the guide. If posts disagree with each other, follow the later one. Patch notes tell what changed on their date.
 - When one post is the main basis of your answer, or tells more about what was asked, add a last line with only its number, for example: SOURCE: 3
-- Give at most one SOURCE line, and none when no post fits. Never write a web address yourself: the address of the post is added after your answer.
+- Give at most one SOURCE line, and none when no post fits. Never write the address of a post yourself: it is added after your answer. Other addresses only exactly as the guide gives them.
 """
 
 POST_LINK = "needro.win/post/"

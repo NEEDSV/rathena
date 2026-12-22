@@ -163,7 +163,7 @@ class Store:
         return int(r[0])
 
     def qa_asked(self, day: str, cid: int) -> int:
-        """API calls one character caused today (cached and refused-by-limit answers cost nothing)."""
+        """API calls one account (the map-server sends the account id as cid) caused today (cached and refused-by-limit answers cost nothing)."""
         return self.db.execute("SELECT COUNT(*) FROM qa_ledger WHERE day_kst=? AND cid=? AND status LIKE 'api%'",
                                (day, int(cid))).fetchone()[0]
 
