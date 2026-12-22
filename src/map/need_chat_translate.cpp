@@ -4,7 +4,7 @@
 // See need_chat_translate.hpp for the design. Rules this file keeps:
 // - nothing here runs before the original chat was sent and logged (callers hook at the end),
 // - no thread, no blocking call, no outbound connection: the relay connects IN to a 127.0.0.1
-//   listener that only exists while battle_config.need_chat_translate is on and the port is free,
+//   listener that only exists while need_chat_translate or need_qa is on and the port is free,
 // - a translated line is only ever a SELF 0x2C1 packet with id 0; it never re-enters the chat
 //   pipeline (no chatlog, no NPC listener, no command parser, no second translation),
 // - recipients are re-checked when the answer arrives, from the CURRENT membership.
@@ -51,6 +51,7 @@
 #include "guild.hpp"
 #include "intif.hpp"
 #include "map.hpp"
+#include "need_qa.hpp"
 #include "party.hpp"
 #include "pc.hpp"
 #include "pc_groups.hpp"
@@ -728,6 +729,15 @@ static int32 nct_parse( int32 fd ){
 				RFIFOSKIP( fd, len );
 				continue;
 			}
+			case NCT_CMD_ANSWER: {
+				if( len < NCT_RES_HEADER ){
+					nct_relay_close( "short ANSWER" );
+					return 0;
+				}
+				need_qa_on_answer( RFIFOL( fd, 4 ), RFIFOB( fd, 8 ), RFIFOCP( fd, NCT_RES_HEADER ), len - NCT_RES_HEADER );
+				RFIFOSKIP( fd, len );
+				continue;
+			}
 			case NCT_CMD_STATUS: {
 				if( len < NCT_STATUS_HEADER ){
 					nct_relay_close( "short STATUS" );
@@ -828,7 +838,7 @@ static bool nct_port_free( uint16 port ){
 }
 
 static void nct_ensure_listener( t_tick now ){
-	if( battle_config.need_chat_translate == 0 || nct_listen_fd >= 0 )
+	if( ( battle_config.need_chat_translate == 0 && battle_config.need_qa == 0 ) || nct_listen_fd >= 0 )
 		return;
 	if( nct_last_bind_try != 0 && DIFF_TICK( now, nct_last_bind_try ) < 60000 )
 		return;	// retry once a minute at most
@@ -966,6 +976,13 @@ static void nct_request( s_nct_pending p, uint8 src, const char* body, size_t le
 	WFIFOSET(fd, flen);
 	nct_pending.emplace(req_id, std::move(p));
 	nct_stat(NCT_STAT_REQUESTS);
+}
+
+int32 need_ct_relay_fd( void ){
+	// the same write fifo guard as chat requests: a stalled relay must not grow it towards WFIFO_MAX
+	if( !nct_relay_ready || nct_relay_fd < 0 || !session_isActive( nct_relay_fd ) || session[nct_relay_fd]->wdata_size > 128 * 1024 )
+		return -1;
+	return nct_relay_fd;
 }
 
 void need_ct_set_web_announcement_spool( const char* path ){

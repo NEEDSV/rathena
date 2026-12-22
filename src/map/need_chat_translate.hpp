@@ -40,11 +40,15 @@ enum e_need_ct_chan : uint8 {
 #define NCT_CMD_STATUS        0x7B20	// relay -> map : enabled.B reason.B pad.W remaining_s.L day_micro_usd.L total_micro_usd.L msg.?B
 #define NCT_CMD_ALERT         0x7B21	// relay -> map : level.B pad.3B msg.?B
 #define NCT_CMD_STATS         0x7B30	// map -> relay : version.W count.W value.L * count
+// NEED Q&A bot (need_qa.cpp) shares this link. An older relay ignores ASK and never sends ANSWER.
+#define NCT_CMD_ASK           0x7B40	// map -> relay : req_id.L account_id.L deadline_ms.L lang.B pad.3B text.?B
+#define NCT_CMD_ANSWER        0x7B41	// relay -> map : req_id.L status.B flags.B reserved.W text.?B ('\n' between lines)
 
 #define NCT_REQ_HEADER   20
 #define NCT_RES_HEADER   12
 #define NCT_STATUS_HEADER 20
 #define NCT_ALERT_HEADER 8
+#define NCT_ASK_HEADER   20
 #define NCT_TOKEN_LEN    32
 
 // relay answer status (RES)
@@ -101,6 +105,9 @@ enum e_need_ct_stat : uint16 {
 	NCT_STAT_MSG_WHISPER,		// appended: the order above is the protocol, an older relay ignores extra values
 	NCT_STAT_MAX
 };
+
+/// the relay socket when it is connected and able to take a request, else -1
+int32 need_ct_relay_fd( void );
 
 // Used only after the existing @kami permission check.
 void need_ct_gm_announcement( map_session_data& sd, const char* text );

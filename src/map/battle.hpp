@@ -798,6 +798,11 @@ struct Battle_Config
 	int32 need_chat_translate_global_per_min;
 	int32 need_chat_translate_color;
 	int32 need_chat_translate_alert_level;
+	// NEED Q&A bot @ask (need_qa.cpp)
+	int32 need_qa;
+	int32 need_qa_timeout;
+	int32 need_qa_cooldown;
+	int32 need_qa_min_level;
 	int32 need_gm_announcement_translation;
 	int32 need_enchant_keep_window;
 	int32 need_jf_pattern_min_count;

@@ -1,0 +1,40 @@
+# NEED @ask bot: exports the public official website posts (guides, notices, patch notes) for the relay.
+# Copy to /etc/systemd/system/need-qa-posts.service, need_qa_posts.py to /opt/need-qa-posts/.
+#
+# It is separate from the relay on purpose: only this job can read the website database (member data),
+# the relay reads nothing but the exported file. Before the first start:
+#   useradd --system --no-create-home --shell /usr/sbin/nologin need-qa-posts
+#   groups need-community-db (database) and need-member-center (staff-html-previews): check what else
+#   need-member-center can read; without it leave out --previews and those posts keep their summary.
+# Then in /etc/need-translate-relay/relay.conf, [qa]: posts_path = /var/lib/need-qa-posts/qa_posts.json
+[Unit]
+Description=NEED official website posts for the @ask bot (exporter)
+After=network.target
+
+[Service]
+Type=simple
+User=need-qa-posts
+# the relay's group, so that the relay can read the 0640 file
+Group=need-translate
+SupplementaryGroups=need-community-db need-member-center
+UMask=0027
+ExecStart=/usr/bin/python3 -I /opt/need-qa-posts/need_qa_posts.py --community-db /var/lib/need-community/community.sqlite --previews /var/lib/need-community/staff-html-previews --out /var/lib/need-qa-posts/qa_posts.json --interval 300
+Restart=on-failure
+RestartSec=30
+StateDirectory=need-qa-posts
+StateDirectoryMode=0750
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+# SQLite in WAL mode needs its -shm file even for a read-only connection
+ReadWritePaths=/var/lib/need-community
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

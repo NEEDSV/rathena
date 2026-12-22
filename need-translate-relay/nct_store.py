@@ -6,6 +6,8 @@ Tables
   ledger    one row per relay decision: status, tokens, cost, latency, hash - NEVER the text
   cache     translation cache (normalised source hash -> translated line), TTL
   stats     daily (Asia/Seoul) counters: map-server STATS frames + relay counters
+  qa_ledger one row per @ask decision (nct_qa.py): asker, status, tokens, cost - NEVER the text.
+            Kept apart from `ledger` so the bot's spend and the translation caps do not mix.
 
 The chat text itself is only kept in `cache` (translated form) and never in ledger/stats/reports.
 """
@@ -32,6 +34,12 @@ CREATE INDEX IF NOT EXISTS ledger_day ON ledger(day_kst);
 CREATE TABLE IF NOT EXISTS cache (
   key TEXT PRIMARY KEY, tgt TEXT NOT NULL, out TEXT NOT NULL, created REAL NOT NULL, hits INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS stats (day_kst TEXT NOT NULL, k TEXT NOT NULL, v INTEGER NOT NULL, PRIMARY KEY (day_kst, k));
+CREATE TABLE IF NOT EXISTS qa_ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts_utc TEXT NOT NULL, day_kst TEXT NOT NULL, cid INTEGER NOT NULL, status TEXT NOT NULL,
+  in_tok INTEGER DEFAULT 0, out_tok INTEGER DEFAULT 0, cw_tok INTEGER DEFAULT 0, cr_tok INTEGER DEFAULT 0,
+  cost_micro INTEGER DEFAULT 0, latency_ms INTEGER DEFAULT 0, request_id TEXT);
+CREATE INDEX IF NOT EXISTS qa_ledger_day ON qa_ledger(day_kst, cid);
 """
 
 
@@ -64,6 +72,13 @@ def day_kst(dt: datetime) -> str:
 
 def month_kst(dt: datetime) -> str:
     return dt.astimezone(KST).strftime("%Y-%m")
+
+
+def hour_kst(dt: datetime) -> str:
+    """'2026-12-22 (Tuesday) between 22:00 and 22:59 KST'. The weekday does not depend on the locale."""
+    k = dt.astimezone(KST)
+    name = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")[k.weekday()]
+    return "%s (%s) between %02d:00 and %02d:59 KST" % (k.strftime("%Y-%m-%d"), name, k.hour, k.hour)
 
 
 class Store:
@@ -129,6 +144,28 @@ class Store:
         else:
             r = self.db.execute("SELECT COALESCE(SUM(cost_micro),0) FROM ledger").fetchone()
         return int(r[0])
+
+    # ------------------------------------------------------------ @ask
+    def qa_add(self, now, cid, status, usage=None, cost_micro=0, latency_ms=0, request_id=None):
+        u = usage or {}
+        self.db.execute(
+            "INSERT INTO qa_ledger (ts_utc, day_kst, cid, status, in_tok, out_tok, cw_tok, cr_tok, cost_micro, latency_ms, request_id)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (iso(now), day_kst(now), int(cid), status, int(u.get("input_tokens", 0)), int(u.get("output_tokens", 0)),
+             int(u.get("cache_creation_input_tokens", 0)), int(u.get("cache_read_input_tokens", 0)), int(cost_micro), int(latency_ms),
+             request_id))
+
+    def qa_spent(self, day: str = None, month: str = None) -> int:
+        if day is not None:
+            r = self.db.execute("SELECT COALESCE(SUM(cost_micro),0) FROM qa_ledger WHERE day_kst=?", (day,)).fetchone()
+        else:
+            r = self.db.execute("SELECT COALESCE(SUM(cost_micro),0) FROM qa_ledger WHERE substr(day_kst,1,7)=?", (month,)).fetchone()
+        return int(r[0])
+
+    def qa_asked(self, day: str, cid: int) -> int:
+        """API calls one account (the map-server sends the account id as cid) caused today (cached and refused-by-limit answers cost nothing)."""
+        return self.db.execute("SELECT COUNT(*) FROM qa_ledger WHERE day_kst=? AND cid=? AND status LIKE 'api%'",
+                               (day, int(cid))).fetchone()[0]
 
     # ------------------------------------------------------------ cache
     def cache_get(self, key, ttl_days):
