@@ -1508,3 +1508,152 @@ BUILDIN_FUNC(need_vicious_mind_finish)
 	script_pushint(st, script_rid2sd(sd) ? need_vicious_mind_finish(st, *sd) : -1);
 	return SCRIPT_CMD_SUCCESS;
 }
+
+//------------------------------------------------------------
+// NEED WoE 2.0 test season (src/map/need_woe.cpp, npc/NEED/woe/)
+//------------------------------------------------------------
+// needwoeset "<key>",<value>; collects the settings, needwoecommit() checks and activates them.
+BUILDIN_FUNC(needwoeset)
+{
+	script_pushint(st, need_woe_config_set(script_getstr(st, 2), script_getnum64(st, 3)) ? 1 : 0);
+	return SCRIPT_CMD_SUCCESS;
+}
+
+// needwoecastle "<map>","<exit map>",<x>,<y>; adds a castle to the rotation. Characters without a guild are sent to the exit.
+BUILDIN_FUNC(needwoecastle)
+{
+	script_pushint(st, need_woe_config_castle(script_getstr(st, 2), script_getstr(st, 3), script_getnum(st, 4), script_getnum(st, 5)) ? 1 : 0);
+	return SCRIPT_CMD_SUCCESS;
+}
+
+// needwoemap() : map of the castle of the week (from the draw to the end of the siege), "" otherwise
+BUILDIN_FUNC(needwoemap)
+{
+	script_pushstrcopy(st, need_woe_castle_map());
+	return SCRIPT_CMD_SUCCESS;
+}
+
+// needwoezone <id>,<x1>,<y1>,<x2>,<y2>; defense zone of the castle added last
+BUILDIN_FUNC(needwoezone)
+{
+	script_pushint(st, need_woe_config_zone(script_getnum(st, 2), script_getnum(st, 3), script_getnum(st, 4), script_getnum(st, 5), script_getnum(st, 6)) ? 1 : 0);
+	return SCRIPT_CMD_SUCCESS;
+}
+
+BUILDIN_FUNC(needwoecommit)
+{
+	script_pushint(st, need_woe_config_commit() ? 1 : 0);
+	return SCRIPT_CMD_SUCCESS;
+}
+
+// Called from OnAgitInit2: the castle data of the char-server is there.
+BUILDIN_FUNC(needwoeready)
+{
+	need_woe_castles_ready();
+	return SCRIPT_CMD_SUCCESS;
+}
+
+BUILDIN_FUNC(needwoeinfo)
+{
+	script_pushint(st, need_woe_info(script_getnum(st, 2)));
+	return SCRIPT_CMD_SUCCESS;
+}
+
+BUILDIN_FUNC(needwoemy)
+{
+	map_session_data* sd = nullptr;
+
+	script_pushint(st, script_rid2sd(sd) ? need_woe_my_info(sd, script_getnum(st, 2)) : 0);
+	return SCRIPT_CMD_SUCCESS;
+}
+
+BUILDIN_FUNC(needwoeconfirm)
+{
+	map_session_data* sd = nullptr;
+
+	script_pushint(st, script_rid2sd(sd) ? need_woe_confirm(sd) : 0);
+	return SCRIPT_CMD_SUCCESS;
+}
+
+// Pays what is still owed. Returns the number of rows left (-1 error), sets @need_woe_cash / @need_woe_box.
+BUILDIN_FUNC(needwoeclaim)
+{
+	map_session_data* sd = nullptr;
+	int32 cash = 0, boxes = 0, left = -1;
+
+	if (script_rid2sd(sd)) {
+		left = need_woe_claim(sd, cash, boxes);
+		pc_setreg(sd, add_str("@need_woe_cash"), cash);
+		pc_setreg(sd, add_str("@need_woe_box"), boxes);
+	}
+	script_pushint(st, left);
+	return SCRIPT_CMD_SUCCESS;
+}
+
+BUILDIN_FUNC(needwoerepair)
+{
+	map_session_data* sd = nullptr;
+
+	if (script_rid2sd(sd))
+		need_woe_note_repair(sd);
+	return SCRIPT_CMD_SUCCESS;
+}
+
+// Saves the attached character (inventory included) right now.
+BUILDIN_FUNC(needwoesave)
+{
+	map_session_data* sd = nullptr;
+
+	if (script_rid2sd(sd))
+		chrif_save(sd, CSAVE_NORMAL | CSAVE_INVENTORY);
+	return SCRIPT_CMD_SUCCESS;
+}
+
+// needwoefit(<item id array>,<amount array>) : 1 when the attached player can hold all of it (distinct ids).
+BUILDIN_FUNC(needwoefit)
+{
+	map_session_data* sd = nullptr;
+
+	if (!script_rid2sd(sd)) {
+		script_pushint(st, 0);
+		return SCRIPT_CMD_SUCCESS;
+	}
+	struct script_data* ids = script_getdata(st, 2);
+	struct script_data* amounts = script_getdata(st, 3);
+	if (!data_isreference(ids) || !data_isreference(amounts) || is_string_variable(reference_getname(ids)) || is_string_variable(reference_getname(amounts))) {
+		ShowError("buildin_needwoefit: two integer arrays are needed.\n");
+		script_pushint(st, 0);
+		return SCRIPT_CMD_FAILURE;
+	}
+	const uint32 count = script_array_highest_key(st, sd, reference_getname(ids), reference_getref(ids));
+	std::vector<std::pair<t_itemid, int32>> items;
+	for (uint32 i = 0; i < count; ++i) {
+		items.emplace_back(static_cast<t_itemid>(get_val2_num(st, reference_uid(reference_getid(ids), i), reference_getref(ids))),
+			static_cast<int32>(get_val2_num(st, reference_uid(reference_getid(amounts), i), reference_getref(amounts))));
+	}
+	script_pushint(st, count > 0 && need_woe_fit(sd, items) ? 1 : 0);
+	return SCRIPT_CMD_SUCCESS;
+}
+
+// needwoeitemname(<item id>,<0 KR / 1 EN>) : for broadcasts that carry both languages.
+BUILDIN_FUNC(needwoeitemname)
+{
+	script_pushstrcopy(st, item_display_name(static_cast<t_itemid>(script_getnum(st, 2)), script_getnum(st, 3) != 0 ? NEED_LANG_EN : NEED_LANG_KR));
+	return SCRIPT_CMD_SUCCESS;
+}
+
+// needwoelog "<action>",<item>,<amount>,<zeny>,"<detail>";
+BUILDIN_FUNC(needwoelog)
+{
+	map_session_data* sd = st->rid != 0 ? map_id2sd(st->rid) : nullptr;
+
+	need_woe_log(sd, script_getstr(st, 2), static_cast<t_itemid>(script_getnum(st, 3)), script_getnum(st, 4), script_getnum64(st, 5), script_getstr(st, 6));
+	return SCRIPT_CMD_SUCCESS;
+}
+
+// Test servers only (need_woe_test: yes): 1 clock, 2 speed, 3 flush, 4 allow today's siege again
+BUILDIN_FUNC(needwoetest)
+{
+	script_pushint(st, need_woe_test(script_getnum(st, 2), script_getnum64(st, 3)));
+	return SCRIPT_CMD_SUCCESS;
+}

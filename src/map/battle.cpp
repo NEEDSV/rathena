@@ -9110,6 +9110,8 @@ static const struct _battle_data {
 	{ "need_winter_costume_drop_rate", &battle_config.need_winter_costume_drop_rate, 10500, 10000, 20000, },
 	{ "need_winter_boss_instance_id", &battle_config.need_winter_boss_instance_id, 0, 0, INT_MAX, },
 	{ "need_winter_log_enable", &battle_config.need_winter_log_enable, 1, 0, 1, },
+	{ "need_woe_enable", &battle_config.need_woe_enable, 0, 0, 1, },
+	{ "need_woe_test", &battle_config.need_woe_test, 0, 0, 1, },
 
 	// NEED summer event fishing system (stage 1: technical validation). Off by default.
 	{ "need_summer_fishing_enable",         &battle_config.need_summer_fishing_enable,      0,      0,      1,              },

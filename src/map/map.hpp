@@ -934,6 +934,9 @@ extern bool agit2_flag;
 extern bool agit3_flag;
 #define is_agit_start() (agit_flag || agit2_flag || agit3_flag)
 
+/// NEED WoE 2.0 test season (need_woe.cpp): while its siege runs only this map id is a WoE:SE castle, -1 = no limit.
+extern int16 need_woe_only_m;
+
 /**
  * Specifies maps where players may hit each other
  * @param mapdata: Map Data
@@ -943,7 +946,7 @@ inline bool mapdata_flag_vs(const map_data* mapdata) {
 	if (mapdata == nullptr)
 		return false;
 
-	if (mapdata->getMapFlag(MF_PVP) || mapdata->getMapFlag(MF_GVG_DUNGEON) || mapdata->getMapFlag(MF_GVG) || ((agit_flag || agit2_flag) && mapdata->getMapFlag(MF_GVG_CASTLE)) || mapdata->getMapFlag(MF_GVG_TE) || (agit3_flag && mapdata->getMapFlag(MF_GVG_TE_CASTLE)) || mapdata->getMapFlag(MF_BATTLEGROUND))
+	if (mapdata->getMapFlag(MF_PVP) || mapdata->getMapFlag(MF_GVG_DUNGEON) || mapdata->getMapFlag(MF_GVG) || ((agit_flag || (agit2_flag && (need_woe_only_m < 0 || mapdata->m == need_woe_only_m))) && mapdata->getMapFlag(MF_GVG_CASTLE)) || mapdata->getMapFlag(MF_GVG_TE) || (agit3_flag && mapdata->getMapFlag(MF_GVG_TE_CASTLE)) || mapdata->getMapFlag(MF_BATTLEGROUND))
 		return true;
 
 	return false;
@@ -973,7 +976,7 @@ inline bool mapdata_flag_gvg( const map_data* mapdata ) {
 	if (mapdata == nullptr)
 		return false;
 
-	if (mapdata->getMapFlag(MF_GVG) || ((agit_flag || agit2_flag) && mapdata->getMapFlag(MF_GVG_CASTLE)) || mapdata->getMapFlag(MF_GVG_TE) || (agit3_flag && mapdata->getMapFlag(MF_GVG_TE_CASTLE)))
+	if (mapdata->getMapFlag(MF_GVG) || ((agit_flag || (agit2_flag && (need_woe_only_m < 0 || mapdata->m == need_woe_only_m))) && mapdata->getMapFlag(MF_GVG_CASTLE)) || mapdata->getMapFlag(MF_GVG_TE) || (agit3_flag && mapdata->getMapFlag(MF_GVG_TE_CASTLE)))
 		return true;
 
 	return false;

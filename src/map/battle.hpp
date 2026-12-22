@@ -909,6 +909,9 @@ struct Battle_Config
 	int32 need_winter_costume_drop_rate;
 	int32 need_winter_boss_instance_id;
 	int32 need_winter_log_enable;
+	// NEED WoE 2.0 test season (need_woe.cpp)
+	int32 need_woe_enable;
+	int32 need_woe_test;
 	// NEED summer event fishing system (stage 1: technical validation)
 	int32 need_summer_fishing_enable;
 	int32 need_summer_fishing_debug;

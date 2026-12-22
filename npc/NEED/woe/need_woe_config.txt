@@ -1,0 +1,189 @@
+//============================================================
+// NEED 신공성(WoE 2.0) 테스트 시즌 - 설정 (이 파일 한 곳에서만 바꾼다)
+//============================================================
+//= [확정] 운영자 확정 사항. 바꾸려면 운영자 승인이 필요하다.
+//= [시험] 로컬 검증용 임시값. 운영 전에 결정한다.
+//= 반영: @reloadscript (공성 중에는 일정/성 변경이 무시된다)
+//= 마스터 스위치: conf/battle/need_woe.conf 의 need_woe_enable (기본 no)
+//============================================================
+// 성 이름. getarg(0) 맵, getarg(1) 0 = 한글, 1 = 영어, getarg(2) 1 이면 입구 좌표까지
+function	script	F_NEED_WOE_Castle	{
+	setarray .@m$[0], "schg_cas01", "schg_cas02", "schg_cas03", "arug_cas01", "arug_cas02", "arug_cas03";
+	setarray .@k$[0], "유노 히민", "유노 안들랑그", "유노 비드블라인", "라헬 마르돌", "라헬 시르", "라헬 호른";
+	setarray .@e$[0], "Himinn (Juno)", "Andlangr (Juno)", "Vidblainn (Juno)", "Mardol (Rachel)", "Cyr (Rachel)", "Horn (Rachel)";
+	setarray .@p$[0], "sch_gld 293, 90", "sch_gld 288, 258", "sch_gld 97, 183", "aru_gld 155, 274", "aru_gld 78, 47", "aru_gld 68, 150";
+	.@i = inarray(.@m$, getarg(0));
+	if (.@i < 0)
+		return getcastlename(getarg(0));
+	if (getarg(2, 0))
+		return (getarg(1) ? .@e$[.@i] + ", entrance " : .@k$[.@i] + ", 입구 ") + .@p$[.@i];
+	return getarg(1) ? .@e$[.@i] : .@k$[.@i];
+}
+
+// 성 입구 앞으로 이동. 좌표는 아래 needwoecastle 의 퇴장 위치와 같다. 성을 더하거나 바꾸면 함께 고친다.
+function	script	F_NEED_WOE_Enter	{
+	.@m$ = getarg(0);
+	if (.@m$ == "schg_cas01") warp "sch_gld", 293, 100;
+	else if (.@m$ == "schg_cas02") warp "sch_gld", 288, 252;
+	else if (.@m$ == "schg_cas03") warp "sch_gld", 97, 196;
+	else if (.@m$ == "arug_cas01") warp "aru_gld", 158, 272;
+	else if (.@m$ == "arug_cas02") warp "aru_gld", 83, 47;
+	else if (.@m$ == "arug_cas03") warp "aru_gld", 68, 155;
+	end;
+}
+
+-	script	need_woe_config	-1,{
+OnInit:
+	// ---- 일정과 성 ------------------------------------------------
+	needwoeset "weekday", 0;			// [확정] 0 = 일요일
+	needwoeset "start", 22 * 3600;		// [확정] 22:00 (KST, 서버 시간대와 무관)
+	needwoeset "pick_lead", 3600;		// [확정] 시작 1시간 전(21:00)에 이번 주 성을 뽑아 공지
+	needwoeset "interval", 240;			// [확정 2026-12-22] 성 안에서 누적 이 시간(초)마다 보상 1회. 쉬거나 나갔다 와도 이어서 센다
+	needwoeset "count", 15;				// [확정] 하루 최대 보상 횟수. 공성 시간 = interval x count = 한 시간
+
+	// ---- 보상 (누적 4분마다 1회) --------------------------------------
+	needwoeset "cash", 20000;			// [확정] 캐시
+	needwoeset "box_item", 900173;		// [확정] 공성 참여 보급 상자 (ID 는 신규)
+	needwoeset "box_amount", 1;			// [확정] 1개
+	needwoeset "no_bonus", 1;			// [확정] 1 = 보물상자, 상업 투자, 점령 길드던전 입장 중지
+
+	// ---- 활동 인정 -------------------------------------------------
+	needwoeset "zone_stay", 180;		// [시험] 수비 구역 합산 시간(초). 채우면 수비 확인 요청
+	needwoeset "confirm", 30;			// [시험] 수비 확인 응답 시간(초). 공성 종료를 넘지 않는다. 놓치면 수비 구역 시간을 다시 센다
+	needwoeset "combat_window", 10;		// [시험] 마지막 교전 뒤 이 시간(초) 동안 "전투 중"으로 본다
+
+	// ---- 공성 로테이션 [확정 2026-12-22] --------------------------------
+	// 시작 pick_lead 초 전에 아래 목록에서 하나를 뽑는다. 이미 공성이 열린 성은 목록을 다 돌 때까지 다시 나오지 않는다.
+	// 기록: need_woe_rotation 테이블. 공성이 실제로 시작된 성만 "진행한 성"으로 센다.
+	// needwoecastle "맵", "무길드 캐릭터를 내보낼 맵", x, y  다음 줄부터 그 성의 수비 구역 (번호, x1, y1, x2, y2) [시험]
+	needwoecastle "schg_cas01", "sch_gld", 293, 100;	// 히민
+	needwoezone 1,  15,  24,  45,  47;	// 1번 수호석 (27,35)
+	needwoezone 2, 189,  60, 222,  92;	// 2번 수호석 (207,75)
+	needwoezone 3, 105,  40, 135,  62;	// 바리케이드 0, 1 (y 48~51)
+	needwoezone 4, 105, 143, 135, 165;	// 바리케이드 2 (y 153~154)
+	needwoezone 5, 105, 230, 135, 252;	// 바리케이드 3 (y 240~241)
+	needwoezone 6, 102, 256, 162, 303;	// 엠펠리움 (120,272)
+
+	needwoecastle "schg_cas02", "sch_gld", 288, 252;	// 안들랑그
+	needwoezone 1, 216,  37, 246,  70;	// 1번 수호석 (231,58)
+	needwoezone 2, 318, 214, 348, 246;	// 2번 수호석 (335,230)
+	needwoezone 3, 268,  87, 302, 116;	// 바리케이드 0, 1 (x 279~290)
+	needwoezone 4, 216, 202, 246, 230;	// 바리케이드 2 (x 230~232)
+	needwoezone 5, 148, 128, 178, 152;	// 바리케이드 3 (y 140~141)
+	needwoezone 6, 134, 160, 192, 216;	// 엠펠리움 (162,193)
+
+	needwoecastle "schg_cas03", "sch_gld", 97, 196;	// 비드블라인
+	needwoezone 1, 230, 293, 257, 324;	// 1번 수호석 (242,309)
+	needwoezone 2, 350, 247, 381, 272;	// 2번 수호석 (376,251)
+	needwoezone 3, 312, 268, 346, 312;	// 바리케이드 0, 1 (y 277~301)
+	needwoezone 4, 186, 218, 216, 250;	// 바리케이드 2 (x 200~202)
+	needwoezone 5, 270, 186, 299, 219;	// 바리케이드 3 (x 284~285)
+	needwoezone 6, 300, 177, 349, 227;	// 엠펠리움 (338,202)
+
+	needwoecastle "arug_cas01", "aru_gld", 158, 272;	// 마르돌
+	needwoezone 1, 188, 226, 215, 256;	// 1번 수호석 (210,234)
+	needwoezone 2, 288, 184, 314, 212;	// 2번 수호석 (308,189)
+	needwoezone 3, 228,  44, 256,  84;	// 바리케이드 0, 1 (y 53~74)
+	needwoezone 4,  95, 108, 125, 138;	// 바리케이드 2 (y 122~124)
+	needwoezone 5,  70, 158, 108, 182;	// 바리케이드 3 (y 170~171)
+	needwoezone 6,  62, 190, 114, 234;	// 엠펠리움 (87,219)
+
+	needwoecastle "arug_cas02", "aru_gld", 83, 47;	// 시르
+	needwoezone 1,   8, 143,  60, 192;	// 1번 수호석 (33,168)
+	needwoezone 2, 220, 143, 272, 192;	// 2번 수호석 (245,168)
+	needwoezone 3, 122, 122, 158, 152;	// 바리케이드 0 (y 136~137)
+	needwoezone 4, 140, 208, 172, 238;	// 바리케이드 1 (y 222~223)
+	needwoezone 5, 112, 331, 144, 361;	// 바리케이드 2 (x 125~127)
+	needwoezone 6,  28, 300,  60, 330;	// 바리케이드 3 (y 314~315)
+	needwoezone 7,  12, 225,  96, 288;	// 엠펠리움 (89,256)
+
+	needwoecastle "arug_cas03", "aru_gld", 68, 155;	// 호른
+	needwoezone 1,  43, 142,  89, 181;	// 1번 수호석 (65,171)
+	needwoezone 2, 196, 131, 229, 163;	// 2번 수호석 (212,149)
+	needwoezone 3, 126,  98, 158, 124;	// 바리케이드 0 (y 110~111)
+	needwoezone 4, 126, 145, 158, 170;	// 바리케이드 1 (y 156~158)
+	needwoezone 5, 126, 197, 158, 222;	// 바리케이드 2 (y 208~210)
+	needwoezone 6, 126, 250, 158, 272;	// 바리케이드 3 (y 262~263)
+	needwoezone 7, 109, 273, 174, 322;	// 엠펠리움 (141,293)
+
+	// ---- 상자: 확정 품목 [시험] --------------------------------------
+	deletearray $@NW_FixId[0];
+	deletearray $@NW_FixAmt[0];
+	setarray $@NW_FixId[0],  607, 608, 12424, 6615, 900174;
+	setarray $@NW_FixAmt[0],   3,   5,     3,   10,      1;
+
+	// ---- 상자: 추가 추첨 한 줄 (만분율, 합 10000) [시험] ----------------
+	$@NW_RateFood = 7000;				// +20 요리 재료 1회분 (6종 균등)
+	$@NW_RateBerry = 1500;				// 이그드라실의 열매
+	$@NW_RateCoin = 1000;				// 공성길드 기념주화
+	$@NW_RateUnique = 500;				// 신급 고유 재료 1개. 추첨 방식은 [확정 2026-12-22] 재료 25종 균등 (각 0.2%)
+	$@NW_BerryItem = 607;	$@NW_BerryAmount = 10;
+	$@NW_CoinItem = 6615;	$@NW_CoinAmount = 30;
+
+	// +20 요리 재료 (db/re/produce_db.txt 609~614 의 1회분, 요리책은 소모되지 않아 제외)
+	deletearray $@NW_FoodDish[0];
+	deletearray $@NW_FoodStart[0];
+	deletearray $@NW_FoodId[0];
+	deletearray $@NW_FoodAmt[0];
+	setarray $@NW_FoodDish[0],  12429, 12430, 12431, 12432, 12433, 12434;
+	setarray $@NW_FoodStart[0], 0, 4, 7, 10, 14, 20, 24;
+	setarray $@NW_FoodId[0],  6248, 6249, 6250, 6251,	// 12429 STR
+	                          6248, 6252, 6253,			// 12430 INT
+	                          6248, 6254, 6255,			// 12431 VIT
+	                          6248, 6256, 6257, 6258,	// 12432 DEX
+	                          507, 509, 510, 6248, 6255, 6259,	// 12433 AGI
+	                          6248, 6260, 6261, 6262;	// 12434 LUK
+	setarray $@NW_FoodAmt[0], 1, 1, 1, 1,
+	                          1, 3, 2,
+	                          1, 2, 1,
+	                          1, 3, 2, 1,
+	                          3, 3, 3, 1, 1, 3,
+	                          1, 2, 1, 1;
+
+	// ---- 신급 장비와 고유 재료 [시험: 상자 추첨과 제작이 같은 목록을 쓴다] ----
+	deletearray $@NW_EqId[0];
+	deletearray $@NW_EqStart[0];
+	deletearray $@NW_EqMat[0];
+	setarray $@NW_EqId[0], 2629, 2630, 1530, 2410, 2541, 2383;
+	setarray $@NW_EqStart[0], 0, 1, 6, 11, 16, 20, 25;
+	setarray $@NW_EqMat[0], 7058,							// 메긴기오르드
+	                        7073, 7077, 7088, 7090, 7092,	// 브리싱가멘
+	                        7074, 7075, 7078, 7089, 7091,	// 묘르닐
+	                        7076, 7079, 7083, 7086, 7087,	// 슬레이프니르
+	                        7835, 7836, 7837, 7838,			// 아스프리카
+	                        7830, 7831, 7832, 7833, 7834;	// 브륀힐트
+
+	// ---- 제작 비용 (장비 1개, 고유 재료 각 1개 + 아래 전부, 성공률 100%) [시험] ----
+	$@NW_ShardItem = 900174;	$@NW_ShardNeed = 210;	// 신의 파편
+	$@NW_CraftCoin = 6615;		$@NW_CraftCoinNeed = 1500;	// 공성길드 기념주화
+	$@NW_CraftZeny = 100000000;
+
+	// ---- 검사 (문제가 있으면 상자와 제작을 열지 않는다) ------------------
+	$@NW_Ready = 0;
+	.@bad = 0;
+	if ($@NW_RateFood + $@NW_RateBerry + $@NW_RateCoin + $@NW_RateUnique != 10000)
+		.@bad++;
+	copyarray .@id[0], $@NW_FixId[0], getarraysize($@NW_FixId);
+	copyarray .@id[getarraysize(.@id)], $@NW_FoodId[0], getarraysize($@NW_FoodId);
+	copyarray .@id[getarraysize(.@id)], $@NW_EqId[0], getarraysize($@NW_EqId);
+	copyarray .@id[getarraysize(.@id)], $@NW_EqMat[0], getarraysize($@NW_EqMat);
+	.@id[getarraysize(.@id)] = $@NW_BerryItem;
+	.@id[getarraysize(.@id)] = $@NW_CoinItem;
+	.@id[getarraysize(.@id)] = $@NW_ShardItem;
+	.@id[getarraysize(.@id)] = $@NW_CraftCoin;
+	for (.@i = 0; .@i < getarraysize(.@id); ++.@i) {
+		if (getitemname(.@id[.@i]) == "null") {
+			debugmes "[need_woe] item " + .@id[.@i] + " is not in the item DB";
+			.@bad++;
+		}
+	}
+	if (getarraysize($@NW_FoodId) != getarraysize($@NW_FoodAmt) || $@NW_FoodStart[6] != getarraysize($@NW_FoodId) || $@NW_EqStart[6] != getarraysize($@NW_EqMat)
+		|| getarraysize($@NW_FixId) != getarraysize($@NW_FixAmt))
+		.@bad++;
+	if (.@bad)
+		debugmes "[need_woe] invalid settings: box and crafting stay closed";
+	else
+		$@NW_Ready = 1;
+	needwoecommit();
+	end;
+}

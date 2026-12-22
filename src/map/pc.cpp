@@ -3,6 +3,7 @@
 
 #include "pc.hpp"
 #include "need_winter.hpp"
+#include "need_woe.hpp"
 
 #include <algorithm>
 #include <array>
@@ -7325,6 +7326,10 @@ enum e_setpos pc_setpos(map_session_data* sd, uint16 mapindex, int32 x, int32 y,
 	int16 m = map_mapindex2mapid(mapindex);
 	struct map_data *mapdata = map_getmapdata(m);
 	status_change *sc = status_get_sc(sd);
+
+	// NEED WoE 2.0 test season: no entry without a guild while the siege runs
+	if( need_woe_entry_blocked( sd, m ) )
+		return SETPOS_MAPINDEX;
 
 	sd->state.changemap = (sd->mapindex != mapindex);
 	// NEED: the battleground Illusion Doping repeat decay never follows a player to another map
