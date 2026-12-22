@@ -13,7 +13,13 @@ the 168 h pilot window, the cache and the usage ledger in one SQLite file.
   python3 relay.py --config relay.conf report           # interim report (Markdown, no chat text)
   python3 relay.py --config relay.conf test-clock --hours 167.9   # mock backend only
 
-Secrets come from the environment only: ANTHROPIC_API_KEY, NEED_CHAT_TRANSLATE_TOKEN.
+The same process answers @ask (nct_qa.py), with its own [qa] switch, backend and budget:
+
+  python3 relay.py --config relay.conf ask "question"   # try the bot without the game
+  python3 relay.py --config relay.conf qa status | pause | resume
+
+Secrets come from the environment only: ANTHROPIC_API_KEY, NEED_CHAT_TRANSLATE_TOKEN,
+NEED_QA_API_KEY (optional, a separate key for @ask).
 Failure policy: anything unexpected => no translation line; the game chat never waits for us.
 """
 import argparse
@@ -32,6 +38,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import nct_backend  # noqa: E402
+import nct_qa  # noqa: E402
 import nct_report  # noqa: E402
 import nct_store  # noqa: E402
 import nct_text  # noqa: E402
@@ -40,6 +47,7 @@ PROTO = 1
 CMD_HELLO, CMD_HELLO_ACK = 0x7B00, 0x7B01
 CMD_REQ, CMD_RES = 0x7B10, 0x7B11
 CMD_STATUS, CMD_ALERT, CMD_STATS = 0x7B20, 0x7B21, 0x7B30
+CMD_ASK, CMD_ANSWER = 0x7B40, 0x7B41	# @ask (nct_qa.py)
 
 ST_OK, ST_CACHED, ST_SKIP, ST_QUOTA, ST_BUDGET, ST_DISABLED, ST_ERROR, ST_TIMEOUT, ST_REFUSED = range(9)
 ST_NAMES = ["ok", "cached", "skip", "quota", "budget", "disabled", "error", "timeout", "refused"]
@@ -79,6 +87,7 @@ DEFAULTS = {
                "max_out_bytes": "180", "cache_days": "30", "spike_per_min": "90", "error_alert_streak": "10"},
     "pilot": {"hours": "168"},
     "mock": {"delay_ms": "150"},
+    "qa": nct_qa.DEFAULTS,
 }
 
 
@@ -131,6 +140,7 @@ class Relay:
         self.counters = {}
         self.last_reason = None
         self.stopping = False
+        self.qa = nct_qa.QA(cfg, self.store, self.clock, self.alert)
 
     # ------------------------------------------------------------ backend
     def make_backend(self):
@@ -371,6 +381,18 @@ class Relay:
             if attempt > 1:
                 return (ST_TIMEOUT if res.status == "timeout" else ST_ERROR), None
 
+    # ------------------------------------------------------------ @ask
+    async def handle_ask(self, body):
+        req_id, cid, deadline_ms, _lang = struct.unpack_from("<IIIB3x", body, 0)
+        deadline = time.monotonic() + deadline_ms / 1000.0 - 0.5	# answer before the map-server gives up
+        status, out = "error", b""
+        try:
+            status, out = await self.qa.ask(cid, body[16:], deadline)
+        except Exception:
+            log.exception("ask %d failed", req_id)
+        self.count("qa_" + status)
+        await self.send_frame(CMD_ANSWER, struct.pack("<IB3x", req_id, ST_NAMES.index(status)) + out)
+
     # ------------------------------------------------------------ alerts / budget
     def alert(self, level, msg, once_key=None):
         if once_key is not None and not self.store.alert_once(once_key):
@@ -503,6 +525,8 @@ class Relay:
                 if cmd == CMD_REQ:
                     req_id, chan, src, tgt, _flags, cid, deadline_ms = struct.unpack_from("<IBBBBII", body, 0)
                     asyncio.create_task(self.handle_req(req_id, chan, src, tgt, cid, deadline_ms, body[16:]))
+                elif cmd == CMD_ASK and len(body) >= 16:
+                    asyncio.create_task(self.handle_ask(body))
                 elif cmd == CMD_STATS:
                     self.on_stats(body)
                 else:
@@ -517,6 +541,7 @@ class Relay:
 
     async def run(self):
         self.make_backend()
+        self.qa.make_backend(self.cfg["mock"].getint("delay_ms"))
         if self.backend is not None and self.backend_name == "claude":
             log.info("backend: Claude %s (live API, costs money)", self.cfg["claude"].get("model"))
         else:
@@ -557,12 +582,53 @@ def cmd_status(relay):
     print("final repo :", p["final_report"] or "-")
 
 
+def cmd_qa(relay, action):
+    if action == "pause":
+        relay.store.set("qa_paused", "1")
+    elif action == "resume":
+        for k in ("qa_paused", "qa_auth_block", "qa_console_block_month"):
+            relay.store.delete(k)
+    q = relay.qa
+    day, month = q.spent()
+    print("enabled    :", q.enabled, "(config [qa] enabled)")
+    print("backend    :", q.backend_name)
+    print("paused     :", relay.store.get("qa_paused") == "1")
+    print("blocked    : auth %s / console limit month %s" % (relay.store.get("qa_auth_block") == "1", relay.store.get("qa_console_block_month") or "-"))
+    print("spent      : today $%.4f of $%.2f, month $%.4f of $%.2f" % (day / 1e6, q.cap_day / 1e6, month / 1e6, q.cap_month / 1e6))
+    print("guide      : %s (%d characters)" % (q.guide.path, len(q.guide.text())))
+
+
+def cmd_ask(cfg, question, user, live_ok):
+    """One question through the bot, without the game. Mock mode leaves no file behind."""
+    live = cfg["qa"].get("backend") != "mock"
+    if live and not live_ok:
+        print("[qa] backend=claude: this spends API credit. Re-run with --yes to confirm.")
+        return 2
+    relay = Relay(cfg, None if live else nct_store.Store(":memory:"))
+
+    async def one():
+        relay.qa.make_backend(cfg["mock"].getint("delay_ms"), force=True)
+        return await relay.qa.ask(user, question.encode("cp949", "ignore"), time.monotonic() + relay.qa.api_timeout + 1)
+
+    status, out = asyncio.run(one())
+    print("status:", status)
+    if out:
+        print(out.decode("cp949"))
+    return 0 if status in ("ok", "cached") else 1
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="NEED Chat Translate relay")
     ap.add_argument("--config", default=os.path.join(HERE, "relay.conf"))
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("run")
     sub.add_parser("status")
+    ask = sub.add_parser("ask")
+    ask.add_argument("question")
+    ask.add_argument("--user", type=int, default=0)
+    ask.add_argument("--yes", action="store_true", help="confirm a live (paid) call")
+    qp = sub.add_parser("qa")
+    qp.add_argument("action", choices=["status", "pause", "resume"])
     pp = sub.add_parser("pilot")
     pp.add_argument("action", choices=["start", "stop"])
     pp.add_argument("--hours", type=float, default=None)
@@ -579,6 +645,8 @@ def main(argv=None):
     cfg = load_config(a.config)
     logging.basicConfig(level=getattr(logging, cfg["relay"].get("log_level").upper(), logging.INFO),
                         format="%(asctime)s %(levelname)s %(message)s")
+    if a.cmd == "ask":
+        return cmd_ask(cfg, a.question, a.user, a.yes)
     relay = Relay(cfg)
 
     if a.cmd == "run":
@@ -599,6 +667,9 @@ def main(argv=None):
         return 0
     if a.cmd == "status":
         cmd_status(relay)
+        return 0
+    if a.cmd == "qa":
+        cmd_qa(relay, a.action)
         return 0
     if a.cmd == "pilot":
         now = relay.clock.now()

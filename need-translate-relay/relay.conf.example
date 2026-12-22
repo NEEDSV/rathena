@@ -54,3 +54,36 @@ hours = 168
 
 [mock]
 delay_ms = 150
+
+# @ask / @질문 question bot (nct_qa.py). Needs need_qa: 1 on the map-server as well.
+# Separate from translation: its own switch, backend, budget and ledger. No pilot window.
+[qa]
+# 0 = off (default). Read at start: restart the relay after changing this section.
+enabled = 0
+# mock = no API, no cost (default). claude = live API (only after the operator's approval)
+backend = mock
+# Haiku 5.5. Another model also needs its prices below (and thinking / fallback review in nct_backend.py)
+model = claude-haiku-5-5
+max_tokens = 600
+effort = low
+# keep below need_qa_timeout (15000 ms)
+api_timeout_s = 10
+max_concurrency = 4
+# The only thing the bot answers from. Relative paths start at the relay folder. Edits are picked
+# up without a restart. UTF-8; <!-- comments --> are not sent.
+guide_path = qa_guide.md
+max_guide_chars = 60000
+# hard caps for @ask alone; a call is only made if its worst case still fits
+daily_usd = 1
+month_usd = 20
+user_per_day = 20
+global_per_min = 30
+# display: CP949 bytes per line (45 Korean characters) and lines per answer
+line_bytes = 90
+max_lines = 6
+# identical questions within this time are answered without a call (0 = off)
+cache_minutes = 60
+price_input = 0.10
+price_output = 0.50
+price_cache_write = 0.125
+price_cache_read = 0.01

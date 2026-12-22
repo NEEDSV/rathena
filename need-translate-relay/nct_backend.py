@@ -1,4 +1,4 @@
-"""NEED Chat Translate v1 - translation backends.
+"""NEED Chat Translate v1 - model backends (translation, and @ask for nct_qa.py).
 
 MockBackend   : no network, no cost. Deterministic output, fault injection by marker words,
                 used by every automated test (`backend = mock`, the default).
@@ -96,6 +96,29 @@ class MockBackend:
             out = "(한) " + masked	# "(한) ..." exercises the Korean CP949 path
         return BackendResult("ok", text=out, usage=usage, request_id="mock-%d" % self.calls)
 
+    async def ask(self, system, question, timeout):
+        """@ask. Same marker words as translate (inside the question)."""
+        self.calls += 1
+        if "MOCKSLOW" in question:
+            await asyncio.sleep(timeout + 2)
+            return BackendResult("timeout")
+        await asyncio.sleep(self.delay)
+        usage = {"input_tokens": 20 + len(question) // 2, "output_tokens": 60,
+                 "cache_read_input_tokens": len(system) // 2, "cache_creation_input_tokens": 0}
+        for marker, result in (("MOCKFAIL", BackendResult("error", detail="mock 500")),
+                               ("MOCKRATE", BackendResult("rate_limited", retry_after=3.0, detail="mock 429")),
+                               ("MOCKSPEND", BackendResult("spend_limit", detail="mock enforced_spend_limit_reached")),
+                               ("MOCKAUTH", BackendResult("auth", detail="mock 401")),
+                               ("MOCKREFUSE", BackendResult("refused", usage=usage))):
+            if marker in question:
+                return result
+        korean = any("가" <= ch <= "힣" or "ㄱ" <= ch <= "ㅣ" for ch in question)
+        if korean:
+            text = "(MOCK) 질문을 받았습니다: %s\n가짜 응답 모드라서 안내 문서는 읽지 않습니다." % question
+        else:
+            text = "(MOCK) Question received: %s\nMock mode does not read the guide." % question
+        return BackendResult("ok", text=text, usage=usage, request_id="mock-%d" % self.calls)
+
 
 class ClaudeBackend:
     name = "claude"
@@ -110,18 +133,27 @@ class ClaudeBackend:
         self.client = anthropic.AsyncAnthropic(api_key=api_key, max_retries=0)
 
     async def translate(self, masked, src, tgt, timeout):
+        # Claude Haiku 5.5: thinking is on by default; disabled is accepted at effort high or
+        # below. A translator gains nothing from it and it would multiply output tokens.
+        return await self._send(SYSTEM_PROMPT, user_content(masked, src, tgt), timeout, thinking={"type": "disabled"})
+
+    async def ask(self, system, question, timeout):
+        """@ask. A cut-off answer is still shown: the chat window only takes a few lines anyway."""
+        # Haiku only: other current models reject thinking=disabled
+        extra = {"thinking": {"type": "disabled"}} if self.model.startswith("claude-haiku-5") else {}
+        return await self._send(system, "<question>%s</question>" % question, timeout, keep_truncated=True, **extra)
+
+    async def _send(self, system, content, timeout, keep_truncated=False, **extra):
         a = self.anthropic
         try:
             resp = await self.client.messages.create(
                 model=self.model,
                 max_tokens=self.max_tokens,
-                # Claude Haiku 5.5: thinking is on by default; disabled is accepted at effort high or
-                # below. A translator gains nothing from it and it would multiply output tokens.
-                thinking={"type": "disabled"},
                 output_config={"effort": self.effort},
-                system=[{"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}],
-                messages=[{"role": "user", "content": user_content(masked, src, tgt)}],
+                system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+                messages=[{"role": "user", "content": content}],
                 timeout=timeout,
+                **extra,
             )
         except a.RateLimitError as e:
             code = _error_code(e)
@@ -151,7 +183,7 @@ class ClaudeBackend:
         if resp.stop_reason == "refusal":
             return BackendResult("refused", usage=usage, request_id=rid)
         text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
-        if resp.stop_reason == "max_tokens":
+        if resp.stop_reason == "max_tokens" and not keep_truncated:
             return BackendResult("error", usage=usage, request_id=rid, detail="max_tokens")
         return BackendResult("ok", text=text, usage=usage, request_id=rid)
 

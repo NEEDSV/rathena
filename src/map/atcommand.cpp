@@ -50,6 +50,7 @@
 #include "itemdb.hpp" // MAX_ITEMGROUP
 #include "need_enchant.hpp"
 #include "need_chat_translate.hpp"
+#include "need_qa.hpp"
 #include "cashshop.hpp"
 #include "log.hpp"
 #include "mail.hpp"
@@ -5123,6 +5124,11 @@ ACMD_FUNC(translateblock){
 /// NEED Chat Translate v1: @translateadm - operator status readout
 ACMD_FUNC(translateadm){
 	return need_ct_cmd_admin( fd, sd, message );
+}
+
+/// NEED Q&A bot: @ask <question> (Korean alias via npc/NEED/need_qa.txt)
+ACMD_FUNC(ask){
+	return need_qa_cmd_ask( fd, sd, message );
 }
 
 ACMD_FUNC(reloadinstancedb){
@@ -13720,6 +13726,7 @@ void atcommand_basecommands(void) {
 		ACMD_DEF(translate),
 		ACMD_DEF(translateblock),
 		ACMD_DEF(translateadm),
+		ACMD_DEF(ask),
 		ACMD_DEF(reloadinstancedb),
 		ACMD_DEF(reloadachievementdb),
 		ACMD_DEF(reloadattendancedb),
