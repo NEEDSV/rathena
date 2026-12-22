@@ -96,7 +96,7 @@ class MockBackend:
             out = "(한) " + masked	# "(한) ..." exercises the Korean CP949 path
         return BackendResult("ok", text=out, usage=usage, request_id="mock-%d" % self.calls)
 
-    async def ask(self, system, question, timeout):
+    async def ask(self, system, question, now, timeout):
         """@ask. Same marker words as translate (inside the question)."""
         self.calls += 1
         if "MOCKSLOW" in question:
@@ -137,11 +137,12 @@ class ClaudeBackend:
         # below. A translator gains nothing from it and it would multiply output tokens.
         return await self._send(SYSTEM_PROMPT, user_content(masked, src, tgt), timeout, thinking={"type": "disabled"})
 
-    async def ask(self, system, question, timeout):
-        """@ask. A cut-off answer is still shown: the chat window only takes a few lines anyway."""
+    async def ask(self, system, question, now, timeout):
+        """@ask. A cut-off answer is still shown: the chat window only takes a few lines anyway.
+        The time goes into the message, not the system prompt, which has to stay the same to be cached."""
         # Haiku only: other current models reject thinking=disabled
         extra = {"thinking": {"type": "disabled"}} if self.model.startswith("claude-haiku-5") else {}
-        return await self._send(system, "<question>%s</question>" % question, timeout, keep_truncated=True, **extra)
+        return await self._send(system, "<now>%s</now>\n<question>%s</question>" % (now, question), timeout, keep_truncated=True, **extra)
 
     async def _send(self, system, content, timeout, keep_truncated=False, **extra):
         a = self.anthropic

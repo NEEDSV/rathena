@@ -74,6 +74,13 @@ def month_kst(dt: datetime) -> str:
     return dt.astimezone(KST).strftime("%Y-%m")
 
 
+def hour_kst(dt: datetime) -> str:
+    """'2026-12-22 (Tuesday) between 22:00 and 22:59 KST'. The weekday does not depend on the locale."""
+    k = dt.astimezone(KST)
+    name = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")[k.weekday()]
+    return "%s (%s) between %02d:00 and %02d:59 KST" % (k.strftime("%Y-%m-%d"), name, k.hour, k.hour)
+
+
 class Store:
     def __init__(self, path: str):
         d = os.path.dirname(os.path.abspath(path))

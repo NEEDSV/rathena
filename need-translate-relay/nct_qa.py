@@ -42,6 +42,7 @@ Rules:
 4. You cannot do anything in the game: no items, zeny, warps, bans or account changes. Never say or imply that you did, will, or can.
 5. Answer in the language of the question (Korean or English).
 6. Write plain text for a narrow game chat window: at most 4 short sentences or 5 short lines, no markdown, no tables, no emoji.
+7. <now> is the current server date, weekday and hour. Use it to tell whether something in the guide has not started, is running or is over, and what "today" or "this week" means. The exact minute is not known; for the exact time, point to the @time command.
 """
 
 COMMENT = re.compile(r"<!--.*?-->", re.S)
@@ -212,7 +213,9 @@ class QA:
             self.store.qa_add(now_dt, cid, "quota_user")
             return "quota", b""
 
-        key = "qa:" + hashlib.sha256((guide + "\n" + question.lower()).encode("utf-8")).hexdigest()
+        # the hour is part of the key: "is the siege on?" must not get the answer of the hour before
+        now = nct_store.hour_kst(now_dt)
+        key = "qa:" + hashlib.sha256("\n".join((guide, now, question.lower())).encode("utf-8")).hexdigest()
         if self.cache_minutes > 0:
             cached = self.store.cache_get(key, self.cache_minutes / 1440.0)
             if cached is not None:
@@ -243,20 +246,20 @@ class QA:
                 self.store.qa_add(now_dt, cid, "timeout_queue")
                 return "timeout", b""
             try:
-                return await self._call(cid, system, question, key, deadline)
+                return await self._call(cid, system, question, now, key, deadline)
             finally:
                 self.sem.release()
         finally:
             self.reserved -= est
 
-    async def _call(self, cid, system, question, key, deadline):
+    async def _call(self, cid, system, question, now, key, deadline):
         remaining = deadline - time.monotonic()
         if remaining < 0.3:
             self.store.qa_add(self.clock.now(), cid, "timeout_queue")
             return "timeout", b""
         started = time.monotonic()
         try:
-            res = await asyncio.wait_for(self.backend.ask(system, question, min(self.api_timeout, remaining)), remaining)
+            res = await asyncio.wait_for(self.backend.ask(system, question, now, min(self.api_timeout, remaining)), remaining)
         except asyncio.TimeoutError:
             res = nct_backend.BackendResult("timeout")
         cost = nct_backend.cost_micro(res.usage, self.prices) if res.usage else 0
