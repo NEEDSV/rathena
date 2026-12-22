@@ -38,6 +38,7 @@
 #include "mercenary.hpp"
 #include "mob.hpp"
 #include "need_jf_pattern.hpp"
+#include "need_woe.hpp"
 #include "npc.hpp"
 #include "party.hpp"
 #include "path.hpp"
@@ -4733,6 +4734,7 @@ int32 skill_castend_nodamage_id (block_list *src, block_list *bl, uint16 skill_i
 
 	if( dstsd != nullptr && src != bl && skill_id > 0 )
 		bg_need_combat_note( src, bl, 2 );	// NEED Duo Survival 2v2: skill on a team mate (the note ignores the other team)
+	need_woe_support_scope need_woe_scope( src, bl );	// NEED WoE 2.0: effective support of a fighting ally
 
 	if( src != bl && status_isdead(*bl) ) {
 		switch( skill_id ) { // Skills that may be cast on dead targets
@@ -7150,6 +7152,7 @@ int32 skill_unit_onplace_timer(skill_unit *unit, block_list *bl, t_tick tick)
 		return 0;
 
 	nullpo_ret(ss = map_id2bl(sg->src_id));
+	need_woe_support_scope need_woe_scope( ss, bl );	// NEED WoE 2.0: ground heals on a fighting ally
 
 	tsd = BL_CAST(BL_PC, bl);
 	tsc = status_get_sc(bl);

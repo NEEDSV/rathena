@@ -29,6 +29,7 @@
 #include "map.hpp"
 #include "mercenary.hpp"
 #include "mob.hpp"
+#include "need_woe.hpp"
 #include "npc.hpp"
 #include "party.hpp"
 #include "path.hpp"
@@ -1579,6 +1580,9 @@ int32 status_damage(block_list *src,block_list *target,int64 dhp, int64 dsp, int
 	sc = status_get_sc(target);
 	if (hp && battle_config.invincible_nodamage && src && sc && sc->getSCE(SC_INVINCIBLE))
 		hp = 1;
+
+	if (hp > 0 && src != nullptr && src != target && !(flag&8))
+		need_woe_note_damage(src, target, hp, skill_id);	// NEED WoE 2.0: real damage during the siege
 
 	// If the damage is not passive
 	if (!(flag&1)) {
@@ -13954,6 +13958,7 @@ static bool status_change_start_post_delay(block_list* src, block_list* bl, sc_t
 
 	if( src != nullptr && src != bl && scdb->flag[SCF_DEBUFF] )
 		bg_need_combat_note( src, bl, 1 );	// NEED Duo Survival 2v2: a debuff from the other team took hold
+	need_woe_note_status( src, bl, scdb->flag[SCF_DEBUFF] );	// NEED WoE 2.0: debuff on an enemy / buff on a fighting ally
 
 	return true;
 }
@@ -14111,6 +14116,9 @@ int32 status_change_end( block_list* bl, enum sc_type type, int32 tid ){
 	if( scdb == nullptr ){
 		return 0;
 	}
+
+	if( tid == INVALID_TIMER && scdb->flag[SCF_DEBUFF] )
+		need_woe_note_cure( bl );	// NEED WoE 2.0: a support skill cured a fighting ally
 
 	if( scdb->state.any() ){
 		status_calc_state( *bl, *sc, scdb, false );

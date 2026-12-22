@@ -1,0 +1,139 @@
+//============================================================
+// NEED 신공성 테스트 시즌 - 공성 참여 보급 상자 (900173)
+//============================================================
+//= 구성과 확률은 need_woe_config.txt.
+//= 순서 (대화 대기 없이 한 번에 실행)
+//=   1) 나올 수 있는 모든 결과가 가방에 들어가는지 먼저 확인한다. 하나라도 안 되면 추첨하지 않는다.
+//=      (결과를 보고 골라 열거나, 실패로 다시 뽑는 것을 막는다)
+//=   2) 추첨 -> 상자 1개 삭제 -> 확정품과 추가품 지급 -> 저장
+//=   3) 고유 재료가 나왔을 때만 서버 전체 방송 1회
+//============================================================
+
+// 확정품 + 추가품을 합쳐 .@id / .@amt 로 만든다 (같은 아이템은 합산). callfunc 를 부른 쪽의 변수에 쓴다.
+// getarg(0) 추가 종류 0 요리 / 1 열매 / 2 주화 / 3 고유 재료, getarg(1) 요리 순번 또는 재료 순번
+function	script	F_NEED_WOE_BoxResult	{
+	copyarray .@a[0], $@NW_FixId[0], getarraysize($@NW_FixId);
+	copyarray .@b[0], $@NW_FixAmt[0], getarraysize($@NW_FixAmt);
+	switch (getarg(0)) {
+	case 0:
+		for (.@i = $@NW_FoodStart[getarg(1)]; .@i < $@NW_FoodStart[getarg(1) + 1]; ++.@i) {
+			.@x[.@n] = $@NW_FoodId[.@i];
+			.@y[.@n] = $@NW_FoodAmt[.@i];
+			.@n++;
+		}
+		break;
+	case 1:
+		.@x[0] = $@NW_BerryItem;
+		.@y[0] = $@NW_BerryAmount;
+		.@n = 1;
+		break;
+	case 2:
+		.@x[0] = $@NW_CoinItem;
+		.@y[0] = $@NW_CoinAmount;
+		.@n = 1;
+		break;
+	case 3:
+		.@x[0] = $@NW_EqMat[getarg(1)];
+		.@y[0] = 1;
+		.@n = 1;
+		break;
+	}
+	for (.@i = 0; .@i < .@n; ++.@i) {
+		.@k = inarray(.@a, .@x[.@i]);
+		if (.@k >= 0)
+			.@b[.@k] += .@y[.@i];
+		else {
+			.@k = getarraysize(.@a);
+			.@a[.@k] = .@x[.@i];
+			.@b[.@k] = .@y[.@i];
+		}
+	}
+	deletearray getarg(2);
+	deletearray getarg(3);
+	copyarray getarg(2), .@a[0], getarraysize(.@a);
+	copyarray getarg(3), .@b[0], getarraysize(.@b);
+	return getarraysize(.@a);
+}
+
+function	script	F_NEED_WOE_OpenBox	{
+	.@box = needwoeinfo(14);
+	if (!$@NW_Ready || !.@box) {
+		dispbottom needtr("[공성 보급] 지금은 상자를 열 수 없습니다. 운영자에게 알려 주세요.", "[Siege Supply] The box cannot be opened right now. Please tell the staff."), 0xFF8866;
+		return;
+	}
+	if (countitem(.@box) < 1)
+		return;
+
+	// 1) 가능한 모든 결과 확인
+	freeloop(1);
+	.@fit = 1;
+	for (.@i = 0; .@i < getarraysize($@NW_FoodDish) && .@fit; ++.@i) {
+		callfunc "F_NEED_WOE_BoxResult", 0, .@i, .@id, .@amt;
+		.@fit = needwoefit(.@id, .@amt);
+	}
+	for (.@i = 1; .@i <= 2 && .@fit; ++.@i) {
+		callfunc "F_NEED_WOE_BoxResult", .@i, 0, .@id, .@amt;
+		.@fit = needwoefit(.@id, .@amt);
+	}
+	for (.@i = 0; .@i < getarraysize($@NW_EqMat) && .@fit; ++.@i) {
+		callfunc "F_NEED_WOE_BoxResult", 3, .@i, .@id, .@amt;
+		.@fit = needwoefit(.@id, .@amt);
+	}
+	freeloop(0);
+	if (!.@fit) {
+		dispbottom needtr("[공성 보급] 무게나 가방 칸이 부족합니다. 상자는 그대로 있습니다.", "[Siege Supply] Not enough weight or inventory space. The box was not used."), 0xFF8866;
+		return;
+	}
+
+	// 2) 추첨
+	.@roll = rand(10000);
+	.@forced = needwoeinfo(7) && $@NW_ForceRoll > 0;	// 테스트 서버 전용
+	if (.@forced)
+		.@roll = $@NW_ForceRoll - 1;
+	.@pick = 0;
+	if (.@roll < $@NW_RateFood) {
+		.@kind = 0;
+		.@pick = rand(getarraysize($@NW_FoodDish));
+		if (.@forced && $@NW_ForcePick > 0 && $@NW_ForcePick <= getarraysize($@NW_FoodDish))
+			.@pick = $@NW_ForcePick - 1;
+	} else if (.@roll < $@NW_RateFood + $@NW_RateBerry)
+		.@kind = 1;
+	else if (.@roll < $@NW_RateFood + $@NW_RateBerry + $@NW_RateCoin)
+		.@kind = 2;
+	else {
+		.@kind = 3;
+		.@pick = rand(getarraysize($@NW_EqMat));	// 고유 재료 전체에서 균등 (장비를 먼저 뽑지 않는다)
+		if (.@forced && $@NW_ForcePick > 0 && $@NW_ForcePick <= getarraysize($@NW_EqMat))
+			.@pick = $@NW_ForcePick - 1;
+	}
+
+	// 3) 상자 삭제와 지급
+	callfunc "F_NEED_WOE_BoxResult", .@kind, .@pick, .@id, .@amt;
+	delitem .@box, 1;
+	.@log$ = "kind=" + .@kind + " pick=" + .@pick;
+	for (.@i = 0; .@i < getarraysize(.@id); ++.@i) {
+		getitem .@id[.@i], .@amt[.@i];
+		.@log$ += " " + .@id[.@i] + "x" + .@amt[.@i];
+	}
+	needwoesave();
+	.@unique = (.@kind == 3) ? $@NW_EqMat[.@pick] : 0;
+	needwoelog "BOX_OPEN", .@unique, .@unique ? 1 : 0, 0, .@log$;
+
+	switch (.@kind) {
+	case 0:
+		dispbottom needtr("[공성 보급] 추가 보상: ", "[Siege Supply] Bonus: ") + getitemname($@NW_FoodDish[.@pick]) + needtr(" 재료 1회분", " ingredients (1 set)"), 0x00FF88;
+		break;
+	case 1:
+		dispbottom needtr("[공성 보급] 추가 보상: ", "[Siege Supply] Bonus: ") + getitemname($@NW_BerryItem) + " x" + $@NW_BerryAmount, 0x00FF88;
+		break;
+	case 2:
+		dispbottom needtr("[공성 보급] 추가 보상: ", "[Siege Supply] Bonus: ") + getitemname($@NW_CoinItem) + " x" + $@NW_CoinAmount, 0x00FF88;
+		break;
+	case 3:
+		.@name$ = strcharinfo(0);
+		announcelang "[공성 보급] " + .@name$ + "님이 공성 참여 보급 상자에서 [" + needwoeitemname(.@unique, 0) + "] 1개를 획득했습니다!",
+		             "[Siege Supply] " + .@name$ + " obtained [" + needwoeitemname(.@unique, 1) + "] x1 from a Siege Supply Box!", bc_all, "0xFFD700";
+		break;
+	}
+	return;
+}

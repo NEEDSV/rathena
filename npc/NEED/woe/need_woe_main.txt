@@ -1,0 +1,181 @@
+//============================================================
+// NEED 신공성(WoE 2.0) 테스트 시즌 - 진행 안내와 명령어
+//============================================================
+//= 시작, 시간 누적, 지급, 종료는 C++ (src/map/need_woe.cpp). 여기서는 알림과 명령어만 다룬다.
+//=   @수비확인 / @defend  수비 확인 응답
+//=   @공성 / @siege       이번 성 입구로 이동 (공성 시간, 마을에서만)
+//=   공성 깃발            payo2 90,112. 같은 이동 메뉴. 공성 시간이 아니면 일정 안내. 받지 못한 보상 다시 받기
+//=   @공성관리 / @woegm   운영자(99) 상태 확인. 시계/추첨 조작은 need_woe_test: yes 인 테스트 서버 전용
+//============================================================
+
+// 밀린 참여 보상을 다시 지급하고 결과를 알린다.
+function	script	F_NEED_WOE_Claim	{
+	.@left = needwoeclaim();
+	if (@need_woe_cash || @need_woe_box)
+		dispbottom needtr("[신공성] 밀린 참여 보상을 받았습니다: ", "[WoE 2.0] Pending rewards received: ") + @need_woe_cash + needtr("캐시, 보급 상자 ", " Cash, ") + @need_woe_box + needtr("개", " supply box(es)"), 0x00FF88;
+	if (.@left > 0)
+		dispbottom needtr("[신공성] 아직 받지 못한 보상이 있습니다. 가방을 비운 뒤 구 페이욘의 공성 깃발(90, 112)을 눌러 주세요.", "[WoE 2.0] Some rewards are still waiting. Make room and click the Siege Flag in Old Payon (90, 112)."), 0xFF8866;
+	return;
+}
+
+// 공성 깃발과 @공성 의 메뉴. 이동 위치는 성 입구 앞(필드)이고, 성 안으로는 직접 걸어 들어간다.
+function	script	F_NEED_WOE_Gate	{
+	.@n$ = needtr("[공성 깃발]", "[Siege Flag]");
+	.@en = needtr("0", "1") == "1";
+	mes .@n$;
+	if (!needwoeinfo(1)) {
+		if (needwoemap() != "") {
+			mes needtr("오늘 22:00에 공성이 열립니다.", "The siege opens tonight at 22:00 KST.");
+			mes "^4D4DFF" + callfunc("F_NEED_WOE_Castle", needwoemap(), .@en, 1) + "^000000";
+		} else {
+			mes needtr("공성은 매주 일요일 22:00~23:00에 열립니다.", "The siege is held every Sunday, 22:00-23:00 KST.");
+			mes needtr("성은 21:00에 정해집니다.", "The castle is drawn at 21:00.");
+		}
+		close;
+	}
+	.@map$ = needwoemap();
+	mes "^4D4DFF" + callfunc("F_NEED_WOE_Castle", .@map$, .@en) + "^000000";
+	mes needtr("공성이 진행 중입니다. (23:00까지)", "The siege is on. (until 23:00 KST)");
+	if (!getcharid(2)) {
+		mes needtr("길드에 가입한 캐릭터만 참여할 수 있습니다.", "Only characters in a guild can take part.");
+		close;
+	}
+	.@from$ = strcharinfo(3);
+	if (select(needtr("^00AAFF성 입구로 이동^000000:취소", "^00AAFFGo to the castle entrance^000000:Cancel")) != 1)
+		close;
+	// 메뉴를 열어 둔 사이에 공성이 끝났거나, 다른 곳으로 옮겨졌거나, 쓰러졌거나, 길드를 나갔을 수 있다.
+	if (!needwoeinfo(1) || needwoemap() != .@map$ || strcharinfo(3) != .@from$ || Hp <= 0 || !getcharid(2)) {
+		mes .@n$;
+		mes needtr("지금은 이동할 수 없습니다.", "You cannot go there right now.");
+		close;
+	}
+	callfunc "F_NEED_WOE_Enter", .@map$;
+	return;
+}
+
+payo2,90,112,4	script	공성 깃발#need_woe	GUILD_FLAG,{
+	if (gettimetick(2) >= @need_woe_cd) {
+		@need_woe_cd = gettimetick(2) + 3;
+		callfunc "F_NEED_WOE_Claim";
+	}
+	callfunc "F_NEED_WOE_Gate";
+	end;
+
+OnInit:
+	setnpcnameen "Siege Flag";
+	end;
+}
+
+-	script	need_woe_ctrl	-1,{
+OnInit:
+	bindatcmd "수비확인", strnpcinfo(3) + "::OnCmdConfirm", 0, 99;
+	bindatcmd "defend", strnpcinfo(3) + "::OnCmdConfirm", 0, 99;
+	bindatcmd "공성", strnpcinfo(3) + "::OnCmdStatus", 0, 99;
+	bindatcmd "siege", strnpcinfo(3) + "::OnCmdStatus", 0, 99;
+	bindatcmd "공성관리", strnpcinfo(3) + "::OnCmdGM", 99, 99;
+	bindatcmd "woegm", strnpcinfo(3) + "::OnCmdGM", 99, 99;
+	end;
+
+OnAgitInit2:
+	needwoeready();
+	end;
+
+// 이번 주 성이 정해졌거나 재시작 뒤 다시 읽었다. 주인 없는 성의 몬스터는 이때 나온다 (agit_main_se.txt).
+OnCastleReady:
+	donpcevent "Manager#" + needwoemap() + "::OnRecvCastle2";
+	end;
+
+OnCastlePicked:
+	announcelang "[신공성] 오늘 22:00 공성은 [" + callfunc("F_NEED_WOE_Castle", needwoemap(), 0, 1) + "]에서 열립니다.",
+	             "[WoE 2.0] Tonight's siege (22:00 KST): " + callfunc("F_NEED_WOE_Castle", needwoemap(), 1, 1) + ".", bc_all, "0xFFD36B";
+	end;
+
+OnSiegeStart:
+	announcelang "[신공성] [" + callfunc("F_NEED_WOE_Castle", needwoemap(), 0, 1) + "]에서 공성이 시작되었습니다. 길드에 가입한 분만 참여할 수 있습니다. (23:00까지) 이동: 구 페이욘 공성 깃발, 마을에서 @공성",
+	             "[WoE 2.0] The siege has begun: " + callfunc("F_NEED_WOE_Castle", needwoemap(), 1, 1) + ". Guild members only. (until 23:00 KST) Go: Siege Flag in Old Payon, or @siege in a town", bc_all, "0xFFD36B";
+	end;
+
+OnSiegeResume:
+	announcelang "[신공성] [" + callfunc("F_NEED_WOE_Castle", needwoemap(), 0, 1) + "]의 공성을 이어서 진행합니다.",
+	             "[WoE 2.0] The siege continues: " + callfunc("F_NEED_WOE_Castle", needwoemap(), 1, 1) + ".", bc_all, "0xFFD36B";
+	end;
+
+OnSiegeEnd:
+	.@gid = getcastledata(needwoemap(), CD_GUILD_ID);
+	.@k$ = callfunc("F_NEED_WOE_Castle", needwoemap(), 0);
+	.@e$ = callfunc("F_NEED_WOE_Castle", needwoemap(), 1);
+	if (.@gid)
+		announcelang "[신공성] 공성이 끝났습니다. [" + .@k$ + "] 성의 주인은 [" + getguildname(.@gid) + "] 길드입니다.",
+		             "[WoE 2.0] The siege is over. " + .@e$ + " belongs to the [" + getguildname(.@gid) + "] guild.", bc_all, "0xFFD36B";
+	else
+		announcelang "[신공성] 공성이 끝났습니다. [" + .@k$ + "] 성의 주인은 정해지지 않았습니다.",
+		             "[WoE 2.0] The siege is over. " + .@e$ + " has no owner.", bc_all, "0xFFD36B";
+	end;
+
+OnPCLoginEvent:
+	if (needwoemap() != "")
+		callsub S_Castle;
+	callfunc "F_NEED_WOE_Claim";
+	end;
+
+S_Castle:
+	dispbottom needtr("[신공성] 오늘 22:00~23:00 공성: ", "[WoE 2.0] Tonight 22:00-23:00 KST: ") + callfunc("F_NEED_WOE_Castle", needwoemap(), needtr("0", "1") == "1", 1), 0xFFD36B;
+	return;
+
+OnCmdConfirm:
+	switch (needwoeconfirm()) {
+	case 1:
+		dispbottom needtr("[신공성] 수비 확인이 완료되었습니다. 누적 4분을 채우면 보상을 받습니다.", "[WoE 2.0] Defense check complete. You are rewarded once you reach 4 minutes in total."), 0x00FF88;
+		break;
+	case -1:
+		dispbottom needtr("[신공성] 응답 시간이 지났습니다.", "[WoE 2.0] The time to answer is over."), 0xFF8866;
+		break;
+	case -2:
+		dispbottom needtr("[신공성] 점령 길드원이 성 안에 살아 있을 때만 확인할 수 있습니다.", "[WoE 2.0] Only living members of the owning guild inside the castle can answer."), 0xFF8866;
+		break;
+	default:
+		dispbottom needtr("[신공성] 지금은 확인할 요청이 없습니다.", "[WoE 2.0] There is no check to answer right now."), 0xFFFF66;
+		break;
+	}
+	end;
+
+// 공성 시간, 마을에서만. 깃발과 같은 메뉴를 연다.
+OnCmdStatus:
+	if (!needwoeinfo(1)) {
+		dispbottom needtr("[신공성] @공성 은 공성 시간(일요일 22:00~23:00)에만 쓸 수 있습니다.", "[WoE 2.0] @siege only works during the siege (Sunday 22:00-23:00 KST)."), 0xFFCC66;
+		end;
+	}
+	if (!getmapflag(strcharinfo(3), mf_town)) {
+		dispbottom needtr("[신공성] @공성 은 마을에서만 쓸 수 있습니다.", "[WoE 2.0] @siege only works in towns."), 0xFFCC66;
+		end;
+	}
+	callfunc "F_NEED_WOE_Gate";
+	end;
+
+OnCmdGM:
+	.@op$ = .@atcmd_parameters$[0];
+	if (.@op$ == "") {
+		dispbottom "enable+ready " + needwoeinfo(6) + " / running " + needwoeinfo(1) + " / date " + needwoeinfo(4) + " / seconds left " + needwoeinfo(2) + " / records " + needwoeinfo(13) + " / test " + needwoeinfo(7);
+		dispbottom "now " + needwoeinfo(0) + " / next start " + needwoeinfo(5) + " / no_bonus " + needwoeinfo(10) + " / box+craft ready " + $@NW_Ready;
+		dispbottom "castle " + (needwoemap() == "" ? "(not drawn)" : needwoemap()) + " / castles in rotation " + needwoeinfo(15);
+		.@n = query_sql("SELECT `siege_date`,`cycle_no`,`map`,IF(`started_at`>0,'played','drawn') FROM `need_woe_rotation` ORDER BY `siege_date` DESC LIMIT 6", .@d, .@c, .@m$, .@s$);
+		for (.@i = 0; .@i < .@n; ++.@i)
+			dispbottom "  " + .@d[.@i] + " round " + .@c[.@i] + " " + .@m$[.@i] + " " + .@s$[.@i];
+		end;
+	}
+	// 아래는 테스트 서버 전용 (need_woe_test: no 면 -1 로 거절된다)
+	if (!needwoeinfo(7)) {
+		dispbottom "need_woe_test is off";
+		end;
+	}
+	if (.@op$ == "clock")
+		dispbottom "clock " + needwoetest(1, atoi(.@atcmd_parameters$[1]));
+	else if (.@op$ == "speed")
+		dispbottom "speed " + needwoetest(2, atoi(.@atcmd_parameters$[1]));
+	else if (.@op$ == "force") {	// force <0~9999 추첨값, -1 해제> <재료 순번, -1 해제>
+		$@NW_ForceRoll = atoi(.@atcmd_parameters$[1]) + 1;
+		$@NW_ForcePick = atoi(.@atcmd_parameters$[2]) + 1;
+		dispbottom "force " + $@NW_ForceRoll + " " + $@NW_ForcePick;
+	}
+	end;
+}
