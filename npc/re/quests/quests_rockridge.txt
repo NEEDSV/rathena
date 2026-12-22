@@ -1921,39 +1921,47 @@ rockmi2,97,120,5	script	망가진 승강기#rrevt10::Broken Elevator#rrevt10	4_ENERGY_
 		if (rock_main_quest != 17)
 			end;
 		rock_main_quest = 18;
-		// NEED: 소환한 소적단을 캐릭터별로 기록합니다. 승강기는 숨기지 않으므로 여러 명이 동시에 진행할 수 있고,
-		//       타인 처치 / 사망 / 재접속 / 서버 재시작 뒤에도 남은 소적단이 없으면 바로 상자를 찾을 수 있습니다.
-		.@cid = getcharid(0);
-		monster "rockmi2", 95,116,"--ja--",3736,1;
-		setd "$@rr_elev_" + .@cid + "[0]", $@mobid[0];
-		monster "rockmi2",101,116,"--ja--",3737,1;
-		setd "$@rr_elev_" + .@cid + "[1]", $@mobid[0];
-		monster "rockmi2", 99,110,"--ja--",3738,1;
-		setd "$@rr_elev_" + .@cid + "[2]", $@mobid[0];
-		detachrid;
-		sleep 300000;	// 5분 안에 처치하지 않으면 소환분을 정리
-		for (.@i = 0; .@i < 3; ++.@i) {
-			.@gid = getd("$@rr_elev_" + .@cid + "[" + .@i + "]");
-			if (.@gid && unitexists(.@gid))
-				unitkill .@gid;
-			setd "$@rr_elev_" + .@cid + "[" + .@i + "]", 0;
-		}
-		end;
+		setd "$rr_elev_ok_" + getcharid(0), 0;
+		goto L_Spawn;
 	}
 	if (rock_main_quest == 18) {
-		for (.@i = 0; .@i < 3; ++.@i) {
-			.@gid = getd("$@rr_elev_" + getcharid(0) + "[" + .@i + "]");
-			if (.@gid && unitexists(.@gid))
+		// NEED: 이번 시도에서 소환한 3명을 모두 전투로 처치한 기록이 있어야 상자를 찾을 수 있습니다.
+		//       기록이 없으면(시간 초과, 서버 재시작, 예전 18단계) 다시 소환해 도전합니다.
+		.@cid = getcharid(0);
+		if (!getd("$rr_elev_ok_" + .@cid)) {
+			.@kill = getd("$@rr_elev_kill_" + .@cid);
+			for (.@i = 0; .@i < 3; ++.@i) {
+				if (.@kill & (1 << .@i))
+					continue;
 				++.@left;
+				.@gid = getd("$@rr_elev_" + .@cid + "[" + .@i + "]");
+				if (.@gid && unitexists(.@gid))
+					.@alive = 1;
+			}
+			if (.@alive) {
+				mes needtr("소적단이 아직 승강기 주변을 지키고 있다. 먼저 처치하자. (남은 소적단 " + .@left + "명)", "Buffalo Bandits are still guarding the elevator. I should defeat them first. (" + .@left + " left)");
+				close;
+			}
+			mes needtr("승강기를 지키던 소적단을 모두 처치하지 못했다.", "I failed to defeat all the Buffalo Bandits guarding the elevator.");
+			mes needtr("다시 조사하면 소적단 3명이 또 나타날 것이다. 5분 안에 모두 처치해야 한다.", "If I search again, 3 bandits will show up. I must defeat them all within 5 minutes.");
+			next;
+			if (select( needtr("다시 조사한다.", "Search again."), needtr("나중에 한다.", "Maybe later.") ) == 2)
+				close;
+			close2;
+			if (rock_main_quest != 18 || getd("$rr_elev_ok_" + .@cid))
+				end;
+			goto L_Spawn;
 		}
-		if (.@left) {
-			mes needtr("소적단이 아직 승강기 주변을 지키고 있다. 먼저 처치하자. (남은 소적단 " + .@left + "명)", "Buffalo Bandits are still guarding the elevator. I should defeat them first. (" + .@left + " left)");
+		if (!checkweight(25248,1)) {
+			mes needtr("- 소지품이 너무 많아 퀘스트를 진행할 수 없습니다. -", "- You are carrying too many items to proceed with this quest. -");
 			close;
 		}
 		mes needtr("승강기 바닥의 철판을 뜯어내자 그 밑에서 광석 상자들이 나왔다.", "I removed the plate from the bottom of the elevator and found boxes of ores underneath it.");
 		unittalk getcharid(3), needtr("" + strcharinfo(0) + " : 숀이 한 상자만 가져오라고 했지.", "" + strcharinfo(0) + " : Shawn said just one box."), bc_self;
-		getitem 25248,1;// Violet_Stone_Box
+		if (countitem(25248) == 0)	// 서버 장애로 단계만 되돌아온 경우의 중복 지급 방지
+			getitem 25248,1;// Violet_Stone_Box
 		rock_main_quest = 19;
+		setd "$rr_elev_ok_" + .@cid, 0;
 		close;
 	}
 	// NEED: 상자를 분실(판매 등)한 경우에만 다시 찾을 수 있습니다. 창고에 있으면 지급하지 않습니다.
@@ -1969,6 +1977,124 @@ rockmi2,97,120,5	script	망가진 승강기#rrevt10::Broken Elevator#rrevt10	4_ENERGY_
 	if (rock_main_quest == 19) {
 		unittalk getcharid(3), needtr("" + strcharinfo(0) + " : 여기엔 더 볼일이 없어. 숀에게 돌아가야겠다.", "" + strcharinfo(0) + " : I have no more business here. I'd better go back to Shawn."), bc_self;
 		end;
+	}
+	end;
+
+// ------------------------------------------------------------
+// NEED: 승강기 전투 기록 (캐릭터 번호별)
+//   $@rr_elev_<번호>[0..2]  이번 시도에서 소환한 3736, 3737, 3738 의 개체 번호
+//   $@rr_elev_kill_<번호>   전투로 처치한 개체 (비트 0..2)
+//   $@rr_elev_try_<번호>    시도 번호. 지난 시도의 타이머를 구분
+//   $@rr_elev_list[]        진행 중인 캐릭터 번호
+//   $rr_elev_ok_<번호>      3명 처치 완료. 상자를 받을 때까지 서버를 재시작해도 유지
+// ------------------------------------------------------------
+L_Spawn:
+	.@cid = getcharid(0);
+	$@rr_elev_seq = $@rr_elev_seq + 1;
+	.@try = $@rr_elev_seq;
+	setd "$@rr_elev_try_" + .@cid, .@try;
+	setd "$@rr_elev_kill_" + .@cid, 0;
+	if (inarray($@rr_elev_list, .@cid) < 0)
+		$@rr_elev_list[getarraysize($@rr_elev_list)] = .@cid;
+	setarray .@mob[0], 3736, 3737, 3738;
+	setarray .@x[0], 95, 101, 99;
+	setarray .@y[0], 116, 116, 110;
+	for (.@i = 0; .@i < 3; ++.@i) {
+		$@mobid[0] = 0;	// 소환에 실패하면 이전 값이 남으므로 먼저 비웁니다.
+		monster "rockmi2",.@x[.@i],.@y[.@i],"--ja--",.@mob[.@i],1,"Broken Elevator#rrevt10::OnBanditDead";
+		.@g[.@i] = $@mobid[0];
+		setd "$@rr_elev_" + .@cid + "[" + .@i + "]", .@g[.@i];
+		if (!.@g[.@i])
+			.@fail = 1;
+	}
+	if (.@fail) {
+		callsub S_Close, .@cid;
+		for (.@i = 0; .@i < 3; ++.@i)
+			callsub S_Remove, .@g[.@i], .@mob[.@i];
+		dispbottom needtr("승강기 주변이 조용하다. 다시 조사해 보자.", "It's quiet around the elevator. Let me search again.");
+		end;
+	}
+	dispbottom needtr("5분 안에 소적단 3명을 모두 처치하고 승강기를 다시 조사하자.", "Defeat all 3 Buffalo Bandits within 5 minutes, then search the elevator again.");
+	detachrid;
+	sleep 300000;	// 제한 시간 5분
+	if (getd("$@rr_elev_try_" + .@cid) != .@try)
+		end;	// 이미 성공했거나 새 시도가 시작됨
+	.@kill = getd("$@rr_elev_kill_" + .@cid);
+	for (.@i = 0; .@i < 3; ++.@i) {
+		if (!(.@kill & (1 << .@i)) && .@g[.@i] && unitexists(.@g[.@i]))
+			.@alive = 1;
+	}
+	if (!.@alive) {
+		// 모두 쓰러졌지만 처치자가 다른 대화 중이라 기록이 늦는 경우를 잠시 기다립니다.
+		sleep 60000;
+		if (getd("$@rr_elev_try_" + .@cid) != .@try)
+			end;
+	}
+	callsub S_Close, .@cid;	// 기록을 먼저 닫아 정리로 생기는 사망 이벤트가 집계되지 않게 합니다.
+	for (.@i = 0; .@i < 3; ++.@i)
+		callsub S_Remove, .@g[.@i], .@mob[.@i];
+	end;
+
+// 시도 종료. getarg(0): 캐릭터 번호
+S_Close:
+	.@c = getarg(0);
+	setd "$@rr_elev_try_" + .@c, 0;
+	setd "$@rr_elev_kill_" + .@c, 0;
+	for (.@j = 0; .@j < 3; ++.@j)
+		setd "$@rr_elev_" + .@c + "[" + .@j + "]", 0;
+	.@j = inarray($@rr_elev_list, .@c);
+	if (.@j >= 0)
+		deletearray $@rr_elev_list[.@j], 1;
+	return;
+
+// 남은 소환분 정리 (unitkill 은 경험치와 아이템을 주지 않습니다).
+// getarg(0): 개체 번호, getarg(1): 몬스터 번호
+S_Remove:
+	if (!getarg(0) || !unitexists(getarg(0)))
+		return;
+	getunitdata getarg(0), .@d;
+	if (.@d[UMOB_CLASS] != getarg(1))
+		return;
+	unitkill getarg(0);
+	return;
+
+// 소환한 소적단의 사망. 처치한 사람이 붙어 실행되며, 소환한 주인에게만 기록합니다.
+OnBanditDead:
+	if (playerattached())
+		.@me = getcharid(0);
+	.@n = getarraysize($@rr_elev_list);
+	copyarray .@list[0], $@rr_elev_list[0], .@n;
+	for (.@k = 0; .@k < .@n; ++.@k) {
+		.@cid = .@list[.@k];
+		.@kill = getd("$@rr_elev_kill_" + .@cid);
+		.@old = .@kill;
+		for (.@i = 0; .@i < 3; ++.@i) {
+			.@gid = getd("$@rr_elev_" + .@cid + "[" + .@i + "]");
+			if (!.@gid || (.@kill & (1 << .@i)))
+				continue;
+			if (!.@me) {
+				// 아무도 피해를 주지 않은 소멸(운영자 명령 등)은 처치로 세지 않습니다.
+				if (unitexists(.@gid)) {
+					getunitdata .@gid, .@d;
+					if (.@d[UMOB_HP] == 0)
+						setd "$@rr_elev_" + .@cid + "[" + .@i + "]", 0;
+				}
+				continue;
+			}
+			// 처치자가 대화 중이면 이벤트가 밀려 killedgid 가 마지막 값만 남으므로, 이미 사라진 개체도 함께 기록합니다.
+			if (.@gid == killedgid || !unitexists(.@gid))
+				.@kill = .@kill | (1 << .@i);
+		}
+		if (.@kill == .@old)
+			continue;
+		if (.@kill == 7) {
+			setd "$rr_elev_ok_" + .@cid, 1;
+			callsub S_Close, .@cid;
+			if (.@cid == .@me)
+				dispbottom needtr("소적단을 모두 처치했다. 승강기를 다시 조사하자.", "All the bandits are down. Let me search the elevator again.");
+			continue;
+		}
+		setd "$@rr_elev_kill_" + .@cid, .@kill;
 	}
 	end;
 }
@@ -3984,7 +4110,7 @@ harboro1,357,152,3	script	강철 자경단#2::Steel Vigilante#2	4_M_ACROSS,{
 	}
 	switch(.@quest_id) {
 	case 12399:// Hunt Heinous Criminals
-		getexp 95630,102180;	// NEED: 원본의 "4_M_CACTUSMAN20" 은 10218 이 상수명으로 치환된 오타 (JT_4_M_CACTUSMAN2 = 10218)
+		getexp 76280,80770;	// NEED: 정예 의뢰 4종은 대상 몬스터 기본 경험치 x 10 (12399 와 12401 이 서로 바뀌어 있던 것을 교정)
 		.@mob_id = 3747;
 		break;
 	case 12400:// Hunt Heinous Criminals
@@ -3992,7 +4118,7 @@ harboro1,357,152,3	script	강철 자경단#2::Steel Vigilante#2	4_M_ACROSS,{
 		.@mob_id = 3748;
 		break;
 	case 12401:// Hunt Heinous Criminals
-		getexp 76280,80770;
+		getexp 95630,102180;
 		.@mob_id = 3749;
 		break;
 	case 12402:// Eliminate Dangerous Gas

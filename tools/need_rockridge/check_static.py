@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""락 릿지 1차 개방 정적 검사. 서버/DB 없이 저장소 파일만 읽습니다.
+"""락 릿지 1차 개방 + 2차 보완 정적 검사. 서버/DB 없이 저장소 파일만 읽습니다.
 
   python -X utf8 tools/need_rockridge/check_static.py [저장소 경로]
 
 드롭 17쌍 제거와 58행 유지, NPC 고유명 중복, 코인 보상 합계, 교환가, 인챈트 추첨표(원본 커밋 대조),
-고정 코인 지급 잔존, 일일 초기화 시각, 세트 7조합, 인코딩을 확인하고 하나라도 어긋나면 종료 코드 1을 냅니다.
+고정 코인 지급 잔존, 일일 초기화 시각, 세트 7조합, 인코딩, 승강기 전투 기록, 정예 경험치, 히피 기타를 확인하고 하나라도 어긋나면 종료 코드 1을 냅니다.
 드롭은 db/re + db/import 를 읽은 값입니다. 최소 드롭률 보정까지 반영된 값은 맵서버의 @mobinfo 로 따로 확인하세요.
 """
 import csv
@@ -191,5 +191,29 @@ for f in FILES[:5]:
     # CP949 두 번째 바이트 뒤의 \" 는 서버가 이스케이프로 읽지 않음
     esc = len(re.findall(rb'[\x81-\xfe][\x41-\xfe]\\"', b))
     check('인코딩', ok and not esc, '%s CP949/CRLF, 위험한 \\" %d' % (f, esc))
+# 7. 2차 보완 회귀 (승강기 전투 생략, 정예 경험치, 히피 기타) ---------
+m = re.search(r'(?ms)^rockmi2,97,120,\d+\tscript\t[^\n]*#rrevt10\t.*?^}', q)
+el = m[0] if m else ''
+gives = re.findall(r'getitem 25248,\s*(\d+)', el)
+st18 = el[el.find('if (rock_main_quest == 18) {'):el.find('if (rock_main_quest == 19')]
+gate = st18.find('if (!getd("$rr_elev_ok_" + .@cid)) {')
+check('승강기 성공 조건', 0 <= gate < st18.find('getitem 25248') and st18.count('rock_main_quest = 19;') == 1, '처치 완료 기록을 확인한 뒤에만 상자 지급')
+ok_on = re.findall(r'setd "\$rr_elev_ok_" \+ \S+ 1;', el)
+dead = el[el.find('OnBanditDead:'):]
+check('승강기 처치 기록', len(ok_on) == 1 and ok_on[0] in dead and 'if (.@kill == 7) {' in dead and 'killedgid' in dead, '성공 표시는 사망 이벤트에서 3건이 모였을 때만')
+check('승강기 소환', len(re.findall(r'\bmonster\b', el)) == 1 and '"Broken Elevator#rrevt10::OnBanditDead"' in el and [arr(el, '.@' + k) for k in ('mob', 'x', 'y')] == [[3736, 3737, 3738], [95, 101, 99], [116, 116, 110]], '3종, 좌표, 사망 이벤트')
+t = el[el.find('detachrid;'):el.find('S_Close:')]
+check('승강기 만료', el.count('sleep 300000;') == 1 and re.search(r'sleep 300000;\s*if \(getd\("\$@rr_elev_try_" \+ \.@cid\) != \.@try\)\s*end;', t) is not None and 0 <= t.rfind('callsub S_Close') < t.rfind('callsub S_Remove') and 'getitem' not in t and 'rock_main_quest' not in t, '300초, 시도 번호 확인, 기록을 닫은 뒤 정리, 지급 없음')
+check('승강기 상자', gives == ['1', '1'] or gives == ['1'], '지급 %s' % gives)
+mdb = entries('db/re/mob_db.yml')
+for quest, mob, coin in ((12399, 3747, 3), (12400, 3748, 3), (12401, 3749, 3), (12402, 3740, 3)):
+    m = re.search(r'case %d:(?:(?!case ).)*?getexp (\d+),\s*(\d+);\s*\.@mob_id = (\d+);' % quest, q, re.S)
+    want = tuple(int(re.search(r'(?m)^    %s: (\d+)' % k, mdb.get(mob, ''))[1]) * 10 for k in ('BaseExp', 'JobExp'))
+    got = tuple(map(int, m.groups())) if m else None
+    check('정예 경험치 %d' % quest, got == want + (mob,), '%s, 기준은 몬스터 %d 기본 경험치 x 10 = %s' % (got, mob, want))
+edb = entries('db/re/item_db_equip.yml')
+for item, name in ((1944, '히피 기타'), (26200, '히피 로프')):
+    b = edb.get(item, '')
+    check(name, re.findall(r'getskilllv\("?(\w+)"?\)', b) == ['WM_LESSON'] and 'bonus bAspdRate,.@lvl;' in b, '레슨(WM_LESSON) 레벨 기준')
 print('\n결과: %s' % ('모두 통과' if not fails else '%d건 실패' % fails))
 sys.exit(1 if fails else 0)
