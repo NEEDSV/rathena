@@ -185,25 +185,32 @@ for f in FILES[:5]:
     b = raw(f)
     try:
         b.decode('cp949')
-        ok = b.count(b'\n') == b.count(b'\r\n')
+        ok = b.count(b'\r\n') in (0, b.count(b'\n'))   # Windows 작업본은 CRLF, 서버는 LF. 섞이면 실패
     except UnicodeDecodeError as x:
         ok = False
     # CP949 두 번째 바이트 뒤의 \" 는 서버가 이스케이프로 읽지 않음
     esc = len(re.findall(rb'[\x81-\xfe][\x41-\xfe]\\"', b))
-    check('인코딩', ok and not esc, '%s CP949/CRLF, 위험한 \\" %d' % (f, esc))
-# 7. 2차 보완 회귀 (승강기 전투 생략, 정예 경험치, 히피 기타) ---------
+    check('인코딩', ok and not esc, '%s CP949, 위험한 \\" %d' % (f, esc))
+# 7. 2차, 3차 보완 회귀 (승강기 전투 생략, 정예 경험치, 히피 기타) ---------
 m = re.search(r'(?ms)^rockmi2,97,120,\d+\tscript\t[^\n]*#rrevt10\t.*?^}', q)
 el = m[0] if m else ''
 gives = re.findall(r'getitem 25248,\s*(\d+)', el)
 st18 = el[el.find('if (rock_main_quest == 18) {'):el.find('if (rock_main_quest == 19')]
 gate = st18.find('if (!getd("$rr_elev_ok_" + .@cid)) {')
 check('승강기 성공 조건', 0 <= gate < st18.find('getitem 25248') and st18.count('rock_main_quest = 19;') == 1, '처치 완료 기록을 확인한 뒤에만 상자 지급')
-ok_on = re.findall(r'setd "\$rr_elev_ok_" \+ \S+ 1;', el)
-dead = el[el.find('OnBanditDead:'):]
-check('승강기 처치 기록', len(ok_on) == 1 and ok_on[0] in dead and 'if (.@kill == 7) {' in dead and 'killedgid' in dead, '성공 표시는 사망 이벤트에서 3건이 모였을 때만')
-check('승강기 소환', len(re.findall(r'\bmonster\b', el)) == 1 and '"Broken Elevator#rrevt10::OnBanditDead"' in el and [arr(el, '.@' + k) for k in ('mob', 'x', 'y')] == [[3736, 3737, 3738], [95, 101, 99], [116, 116, 110]], '3종, 좌표, 사망 이벤트')
-t = el[el.find('detachrid;'):el.find('S_Close:')]
-check('승강기 만료', el.count('sleep 300000;') == 1 and re.search(r'sleep 300000;\s*if \(getd\("\$@rr_elev_try_" \+ \.@cid\) != \.@try\)\s*end;', t) is not None and 0 <= t.rfind('callsub S_Close') < t.rfind('callsub S_Remove') and 'getitem' not in t and 'rock_main_quest' not in t, '300초, 시도 번호 확인, 기록을 닫은 뒤 정리, 지급 없음')
+m = re.search(r'(?ms)^-\tscript\trrelev#0\t-1,\{.*?^}', q)
+dead = m[0] if m else ''
+m = re.search(r'(?ms)^function\tscript\tF_NEED_RR_ElevClose\t\{.*?^}', q)
+shut = m[0] if m else ''
+ok_on = re.findall(r'setd "\$rr_elev_ok_" \+ \S+ 1;', q)
+lone = dead[dead.find('if (!playerattached()) {'):dead.find('.@kill =')]
+check('승강기 처치 기록', len(ok_on) == 1 and 0 <= dead.find('if (.@kill != 7) {') < dead.find(ok_on[0]) and '$@rr_elev_void_' in lone and lone.rstrip().endswith('}') and 'end;' in lone, '성공 표시는 소환분의 사망 이벤트 3건이 모였을 때만, 처치자 없는 소멸은 제외')
+check('승강기 소멸 추정 금지', 'unitexists(killedgid)' not in q and '!unitexists' not in dead and 'killedgid' not in el + dead, '사라진 개체를 처치로 짐작하는 조건 없음')
+check('승강기 소환', len(re.findall(r'\bmonster\b', el)) == 1 and '"rrelev#" + .@slot + "::OnDead" + (.@i + 1)' in el and [arr(el, '.@' + k) for k in ('mob', 'x', 'y')] == [[3736, 3737, 3738], [95, 101, 99], [116, 116, 110]], '3종, 좌표, 칸별 사망 이벤트')
+dup = [int(x) for x in re.findall(r'(?m)^-\tduplicate\(rrelev#0\)\trrelev#(\d+)\t-1$', q.replace('\r', ''))]
+check('승강기 기록 칸', dup == list(range(1, 30)) and '.@i <= 30' in el and el.count('% 30') == 1 and re.findall(r'(?m)^OnDead(\d):', dead) == ['1', '2', '3'], '칸 0~29 = 원본 1 + 복제 %d' % len(dup))
+t = el[el.find('detachrid;'):el.find('S_Remove:')]
+check('승강기 만료', el.count('.@limit = 300;') == 1 and re.search(r'sleep \.@limit \* 1000;\s*if \(getd\("\$@rr_elev_try_" \+ \.@cid\) != \.@try\)\s*end;', t) is not None and 0 <= t.rfind('"F_NEED_RR_ElevClose"') < t.rfind('callsub S_Remove') and 'getitem' not in t and 'rock_main_quest' not in t, '300초, 시도 번호 확인, 기록을 닫은 뒤 정리, 지급 없음')
 check('승강기 상자', gives == ['1', '1'] or gives == ['1'], '지급 %s' % gives)
 mdb = entries('db/re/mob_db.yml')
 for quest, mob, coin in ((12399, 3747, 3), (12400, 3748, 3), (12401, 3749, 3), (12402, 3740, 3)):
