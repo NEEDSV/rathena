@@ -281,9 +281,15 @@ class ClaudeRequestTests(unittest.TestCase):
         res = asyncio.run(b.ask("SYS", "창고?", "NOW", 5))
         self.assertEqual((res.status, res.text), ("ok", "답"))
         self.assertEqual(sent["thinking"], {"type": "disabled"})
-        self.assertEqual(sent["messages"], [{"role": "user", "content": "<now>NOW</now>\n<question>창고?</question>"}])
+        self.assertEqual(sent["messages"], [{"role": "user", "content": "<now>NOW</now>\n<question>창고?</question>\n<answer_in>Korean</answer_in>"}])
         self.assertEqual(sent["system"][0]["text"], "SYS")
         self.assertEqual(sent["system"][0]["cache_control"], {"type": "ephemeral"})
+
+    def test_answer_language_is_decided_by_the_question(self):
+        b, sent = self.backend("claude-haiku-5-5")
+        for question, korean in (("창고?", True), ("NPC 어디", True), ("where is the npc?", False), ("magkano ang refine?", False)):
+            asyncio.run(b.ask("SYS", question, "NOW", 5))
+            self.assertEqual(sent["messages"][0]["content"].endswith("<answer_in>Korean</answer_in>"), korean, question)
 
     def test_other_models_get_no_thinking_field(self):
         b, sent = self.backend("claude-sonnet-5-6")

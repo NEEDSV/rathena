@@ -34,6 +34,7 @@ NEED 질답 봇 안내 문서
 - NEED는 연대기 진행형 서버입니다. 지역, 던전, 장비, 콘텐츠가 시나리오 진행에 따라 순차적으로 열립니다.
 - 서버 정보와 업데이트 내역은 NEED Wiki에 있습니다. 게임에서 Ctrl + F1 을 누르면 열립니다.
 - Ctrl + F1 을 눌러도 반응이 없으면 디스코드 needwiki 채널에서 프로그램을 받으면 됩니다.
+- 클라이언트 받는 곳(client download): 한국 유저는 디스코드(https://discord.gg/vTGfSDMJp)에서 받습니다. 해외 유저(international players)는 https://needro.net 에서 받습니다.
 - 디스코드 주소는 https://discord.gg/vTGfSDMJp 입니다. 나갔거나 초대가 필요하면 이 주소로 다시 들어옵니다.
 - 홈페이지는 https://needro.win , 위키는 https://wiki.needro.win/ 입니다.
 - 수도는 구 페이욘(payo2)입니다. 아래의 "구 페이욘 85, 134" 같은 숫자는 NPC의 x, y 좌표입니다.
@@ -48,11 +49,8 @@ NEED 질답 봇 안내 문서
 - 현재 에피소드는 (16.2)까지 열려 있습니다. 다음 에피소드 일정은 (안내 방법)으로 알립니다.
 -->
 
-<!-- 입력: 배율. 괄호 안은 저장소 설정값입니다. 운영 값과 같은지 확인한 뒤 공개하세요.
-- 경험치는 (50)배입니다.
-- 일반 몬스터 드롭은 (20)배, 보스와 MVP 드롭은 (10)배입니다.
-- 카드 드롭은 일반 몬스터 (50)배, 보스와 MVP (10)배입니다.
--->
+- 서버 배율(server rates): 경험치는 Base와 Job 모두 50배(x50)입니다.
+- 드롭 배율(drop rates): 일반 몬스터는 장비 20배, 기타 아이템 20배, 카드 50배입니다. 보스와 MVP는 장비, 기타, 카드 모두 10배입니다.
 
 ## 처음 시작하기
 - 신규 계정은 구 페이욘 96, 123 의 "낙원단 성장 지원관"에게 말을 걸면 성장 단계별 목표와 지원을 받습니다.
@@ -83,9 +81,11 @@ NEED 질답 봇 안내 문서
 - 노그로드 2층이나 베인스 필드 3(100~125), 용의 둥지 2층(126~140), 용의 둥지 3층(141~158), 뒤틀린 시간의 시계탑 3층(159~174)
 - 광역기가 없는 직업은 66~99 구간에서 게펜 필드 6 이 편합니다.
 - Lv.150 이후 레벨업과 재료: 용의 둥지 2층, 뒤틀린 시간의 시계탑 3층, 베루스 중앙광장
-- Lv.150 이후 금화 사냥: 노그로드 2층, 유페로스 폐허 외부
-- 뒤틀린 시간의 시계탑은 Base 150 이상이 워프 도우미로 갈 수 있습니다.
-- 제니 사냥터: 타나토스 타워가 좋습니다. 대신 캐시(주화)를 버는 효율은 떨어집니다. 워프 도우미의 던전 메뉴에서 갑니다.
+- 캐시(금화, 주화) 사냥터는 레벨과 장비에 따라 다릅니다. 질문에 레벨이나 장비 이야기가 없으면 아래 두 경우를 모두 알려 줍니다.
+- 캐시 사냥터, Base 150 미만이거나 150 이상이어도 장비가 안 좋을 때: 노그로드 2층이나 유페로스 폐허 외부가 좋습니다.
+- 캐시 사냥터, Base 150 이상이고 장비가 좋을 때: 빅벨을 한 방에 잡을 수 있으면(원킬, one-shot) 빅벨이 나오는 뒤틀린 시간의 시계탑 3층이 좋습니다. 뒤틀린 시간의 시계탑 2층도 좋습니다.
+- 뒤틀린 시간의 시계탑은 나이트메어 시계탑이라고도 부릅니다. Base 150 이상이 워프 도우미(구 페이욘 96, 131)의 던전 메뉴에서 시계탑을 골라 2층이나 3층으로 바로 갈 수 있습니다.
+- 제니 사냥터: 타나토스 타워 11층(Thanatos Tower F11)이 좋습니다. 대신 캐시(주화)를 버는 효율은 떨어집니다. 워프 도우미(구 페이욘 96, 131)의 던전 메뉴에서 타나토스 타워를 고르고 11층을 선택하면 바로 갑니다.
 - 175 이후 PvE 장비: 전사자의 무덤에서 재료를 모아 직업별 투구와 전사자의 망토를 만듭니다.
 
 ## 기본 명령어
@@ -202,6 +202,7 @@ NEED 질답 봇 안내 문서
 - 일일 퀘스트와 신공성 보상으로도 캐시를 받습니다.
 - 행운의 알은 캐시샵 New 탭에서 팝니다. 구성품과 확률은 아이템 정보에서 봅니다. 성장에 꼭 필요한 것은 아닙니다.
 - 행운의 알을 열면 행운의 포인트를 받고, 모은 포인트는 구 페이욘 116, 118 의 행운의 알 교환소에서 확정 교환(천장, pity)에 씁니다.
+- 행운의 알은 판매 기간마다 종류와 구성품이 바뀝니다. 지금 파는 알은 캐시샵 New 탭에서 확인합니다.
 - 직업 쉐도우(job shadow, class shadow)는 행운의 알을 열어서 얻거나 행운의 알 교환소의 천장 교환으로 얻습니다.
 - 독약병(poison bottle, EDP 재료)은 행운의 알에서 얻거나 다른 유저에게서 삽니다. 노점은 @노점검색 으로 찾습니다.
 - 볼록거울(보스 위치 확인), 이름 변경 카드, 스테이터스 초기화권은 캐시샵 Other 탭에 상자로 있습니다.
@@ -292,7 +293,7 @@ NEED 질답 봇 안내 문서
 
 ## 신공성 (공성전, WoE 2.0)
 - 매주 일요일 22:00 부터 23:00 까지 열립니다. 현재 테스트 시즌입니다.
-- 이번 주 성은 그날 21:00 에 정해지고 공지됩니다. 유노의 히민, 안들랑그, 비드블라인과 라헬의 마르돌, 시르, 호른 중 한 곳입니다.
+- 이번 주 성(castle)은 그날 21:00 에 정해지고 공지됩니다. 유노의 히민, 안들랑그, 비드블라인과 라헬의 마르돌, 시르, 호른 중 한 곳입니다.
 - 길드에 가입한 캐릭터만 참여할 수 있습니다.
 - 공성 시간에 마을에서 @공성 을 쓰거나 구 페이욘 90, 112 의 공성 깃발을 누르면 성 입구로 이동합니다.
 - 성 안에 있던 시간을 합쳐 4분마다 20,000 캐시와 공성 참여 보급 상자 1개를 받습니다. 하루 최대 15회입니다.
@@ -330,6 +331,7 @@ NEED 질답 봇 안내 문서
 - @needlang 1 을 입력하면 NPC 대사와 서버 안내가 영어로 나옵니다. 한국어로 돌아가려면 @needlang 0 입니다.
 - @needlang 은 접속해 있는 동안만 유지됩니다. 다시 접속하면 클라이언트의 언어로 돌아갑니다.
 - @needlang 은 아이템 설명이나 메뉴 같은 클라이언트 화면은 바꾸지 않습니다. 화면까지 영어로 보려면 영어 클라이언트로 접속해야 합니다.
+- 영어 클라이언트(English client) 받기와 실행: https://needro.net 에서 클라이언트를 받고, 설치한 폴더의 NEED_EN.exe 로 실행합니다. 한국에서 needro.net 이 열리지 않으면 디스코드에서 받습니다.
 - @번역 켜기, @번역 끄기, @번역 상태: 다른 언어 채팅의 자동 번역을 설정합니다.
 - @번역거부 켜기: 내 채팅이 번역되거나 외부로 전송되지 않게 합니다.
 - 번역은 기본으로 꺼져 있습니다. @번역 켜기(@translate on)를 한 번 입력해야 합니다.
@@ -346,16 +348,14 @@ NEED 질답 봇 안내 문서
 - 결제와 환불 문의는 (문의 방법)으로 합니다.
 -->
 
-<!-- 입력: 서버 규칙과 제재
-## 서버 규칙
-- 매크로와 비인가 프로그램은 (정책)입니다.
-- 현금 거래는 (정책)입니다.
-- 신고는 (신고 방법)으로 합니다.
--->
+## 서버 규칙과 신고 (rules, report)
+- 매크로, 비인가 프로그램, 현금 거래 같은 운영 규칙에 대한 질문과 유저 신고는 홈페이지의 1:1 문의(https://needro.win/support)로 합니다.
+
+## 점검 (maintenance)
+- 정해진 정기 점검 시간은 없습니다. 점검이 있으면 미리 공지합니다.
 
 <!-- 입력: 접속 문제
 ## 접속 문제
-- 정기 점검은 (요일과 시간)입니다.
 - 접속이 안 되면 (먼저 해 볼 일)을 해 보세요.
 - 비밀번호를 잊었으면 (재설정 방법)으로 다시 설정합니다.
 -->
@@ -364,17 +364,28 @@ NEED 질답 봇 안내 문서
 - 한 사람이 계정 2개를 동시에 접속해도 됩니다.
 - 다만 일부 콘텐츠와 보상은 IP당 계정 1개만 됩니다. 일일 퀘스트 보상과 겨울 축제의 침략자 보스 입장이 그렇습니다.
 
+## 영어 이름표 (English names of places, NPCs and menus)
+- 장소: 구 페이욘 = Old Payon (payo2), 인챈트 건물 = the enchant building (lasa_in01), 아이템몰 = itemmall, 프론테라 = Prontera, 루티에 = Lutie, 타나토스 타워 11층 = Thanatos Tower F11, 타나토스 타워 = Thanatos Tower, 노점존 = Vending Zone, 전사자의 무덤 = Tomb of the Fallen
+- 공성 성: 유노 = Juno, 라헬 = Rachel, 히민 = Himinn, 안들랑그 = Andlangr, 비드블라인 = Vidblainn, 마르돌 = Mardol, 시르 = Cyr, 호른 = Horn
+- 사냥터: 초보존 = Newbie Zone, 개미지옥 1층 = Ant Hell F1, 오크 지하 동굴 1층 = Orc Dungeon F1, 루이나 지하 던전 1층 = Luina Guild Dungeon F1, 게펜 필드 6 = Geffen Field 6, 노그로드 2층 = Nogg Road F2, 베인스 필드 3 = Veins Field 3, 용의 둥지 2층 = Dragon Nest F2, 용의 둥지 3층 = Dragon Nest F3, 뒤틀린 시간의 시계탑 2층 = Nightmare Clock Tower 2nd Floor, 뒤틀린 시간의 시계탑 3층 = Nightmare Clock Tower 3rd Floor, 나이트메어 시계탑 = Nightmare Clock Tower, 빅벨 = Big Bell, 베루스 중앙광장 = Verus Central Plaza, 유페로스 폐허 외부 = Outside of the Juperos Ruins
+- 제련: 홀그렌 = Hollgrehenn, 안전 제련 = Safe Refine, 제련권 사용 = Use a Refine Ticket, 축복 합산 제련 = Refine with Combined Blessings
+- 시작과 이동: 워프 도우미 = Warp Helper, 낙원단 성장 지원관 = Eden Growth Supporter, 기초 가이드 = Basic Guide, 버프 도우미 = Buff Helper, 카프라 = Kafra, NEED 클랜 관리자 = NEED Clan Manager, 초보자 전장 장비 = Newbie Battleground Gear
+- 카프라 메뉴: 카트/탈것 대여 = Cart / Mount rental, 환전 서비스 = Exchange service
+- 상점: 도구 상인 = Tool Dealer, 교환 자판기 = Exchange Machine, 젬스톤/원석 = Gemstone/Ore, 화살 판매원 = Arrow Merchant, 탄약 판매원 = Ammunition Merchant, 닌자 도구 상인 = Ninja Tool Merchant, 마도기어 상인 = Mado Gear Merchant, 부적 판매원 = Talisman Merchant, 창고 보급 상점 = Storage Supply Shop, 아이템 판매 = Sell Items
+- 캐시와 은총: 캐쉬 판매 안내인 = Cash Sales Guide, 행운의 알 = Lucky Egg, 행운의 알 교환소 = Lucky Egg Exchange, 추억의 행운의 알 상인 = Memory Lucky Egg Seller, NEED의 은총 관리인 = NEED Grace Manager, NEED의 은총 버프 = NEED Grace Buff, 금화 = Gold Coin, 캐시 = Cash
+- 의상: NEED 의상 도감 = NEED Costume Album, 의상 등록 = Register Costumes, 의상 교환 = Exchange Costume, 옷장 = Wardrobe, 인챈트 스톤 = Enchant Stone, 의상 코인 = Costume Coin
+- 인챈트와 쉐도우: 통합 인챈트 = Unified Enchant, 룬 스톤 = Rune Stone, 쉐도우 재활용 관리인 = Shadow Recycle Manager, 사념 무기 재설정 = Vicious Mind Reroll, 헤매는 사념 = Wandering Mind, 에이버 드 도쉬 = Aver De Dosh, 헤이담 펠로우 = Designer Heidam, 신비한 광대 = Mysterious Clown
+- 콘텐츠: 신공성 = WoE, 주화 = coins, 환생 관리자 = Rebirth Manager, 환생 티켓 = Rebirth Ticket, 일일 보급관 = Daily Supply Officer, 메모리얼 던전 = Memorial Dungeons, 전장 안내 및 대기 현황 = BG Guide & Queue Status, 공성 깃발 = Siege Flag, 신급 장비 제작사 = Divine Gear Smith, 겨울의 침략자 = Winter Invaders, 겨울 축제 안내 눈사람 = Winter Festival Snowman, 행운 금화 주머니 = Lucky Gold Coin Pouch
+
 ## 문의
 - 이 도우미가 모르는 내용, 버그 신고, 계정이나 아이템 문제는 GM에게 문의해야 합니다.
 - 이 도우미는 안내만 합니다. 아이템 지급, 복구, 이동, 제재는 할 수 없습니다.
 
-<!-- 입력: 문의 경로
-- GM 문의는 (디스코드 채널 이름 또는 홈페이지 메뉴)에서 할 수 있습니다.
-- 답변 시간은 (시간)입니다.
--->
+- GM 문의 방법: 홈페이지(https://needro.win)에 로그인하고 "1:1 문의"(영어 화면은 Support tickets) 메뉴에서 새 문의를 등록합니다. 바로 가는 주소는 https://needro.win/support 입니다.
+- GM에게 문의하라고 답할 때는 이 주소도 함께 알려 줍니다.
 
-<!-- 입력: 영어 클라이언트를 실행하는 방법. 유저가 자주 묻습니다. "언어 변경과 채팅 번역" 항목에 적으세요.
-- 영어 클라이언트는 (실행 방법)으로 실행합니다.
+<!-- 입력: 문의 답변 시간
+- 답변 시간은 (시간)입니다.
 -->
 
 <!-- 입력: 자주 묻는 질문. 위 항목에 넣기 애매한 것을 적으세요.

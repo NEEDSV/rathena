@@ -7,8 +7,11 @@ ClaudeBackend : Anthropic Messages API, claude-haiku-5-5, thinking disabled, eff
                 does not need the SDK. The API key comes from ANTHROPIC_API_KEY only.
 """
 import asyncio
+import re
 import time
 from dataclasses import dataclass, field
+
+import nct_text
 
 SYSTEM_PROMPT = """You are the chat translator of NEED, a Ragnarok Online game server. You translate one in-game chat line between Korean and English.
 
@@ -86,7 +89,6 @@ class MockBackend:
         if "MOCKSKIP" in masked:
             return BackendResult("ok", text="<skip>", usage=usage)
         if "MOCKLOSE" in masked:
-            import re
             return BackendResult("ok", text=re.sub("⟦\\d+⟧", "", masked), usage=usage)
         if "MOCKLONG" in masked:
             return BackendResult("ok", text="Sure! Here is the translation you asked for: " + masked * 6, usage=usage)
@@ -118,7 +120,8 @@ class MockBackend:
         else:
             text = "(MOCK) Question received: %s\nMock mode does not read the guide." % question
         if "MOCKSOURCE" in question:		# try-out of the website post lines
-            text += "\nSOURCE: 1"
+            post = re.search(r"^\[1\] .*\n(.+)", system, re.M)
+            text += "\nSOURCE: 1 %s" % (post.group(1)[:30] if post else "")
         return BackendResult("ok", text=text, usage=usage, request_id="mock-%d" % self.calls)
 
 
@@ -144,7 +147,10 @@ class ClaudeBackend:
         The time goes into the message, not the system prompt, which has to stay the same to be cached."""
         # Haiku only: other current models reject thinking=disabled
         extra = {"thinking": {"type": "disabled"}} if self.model.startswith("claude-haiku-5") else {}
-        return await self._send(system, "<now>%s</now>\n<question>%s</question>" % (now, question), timeout, keep_truncated=True, **extra)
+        # decided here: with an English name table in the guide the model answered Korean questions in English
+        lang = "Korean" if nct_text.detect(question) == "ko" else "the language of the question, not Korean"
+        content = "<now>%s</now>\n<question>%s</question>\n<answer_in>%s</answer_in>" % (now, question, lang)
+        return await self._send(system, content, timeout, keep_truncated=True, **extra)
 
     async def _send(self, system, content, timeout, keep_truncated=False, **extra):
         a = self.anthropic

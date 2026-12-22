@@ -179,25 +179,35 @@ class BotTests(Case):
         return status, out.decode("cp949")
 
     def test_source_title_and_address(self):
-        self.export([(1, "첫 글", "가"), (2, "❄️ 2026 겨울 축제", "나")])
+        self.export([(1, "첫 글", "가"), (2, "❄️ 2026 겨울 축제", "기간: 1월 30일까지 열립니다")])
         self.mk()
-        self.answer = "1월 30일까지입니다.\nSOURCE: 2"
+        self.answer = "1월 30일까지입니다.\nSOURCE: 2 \"1월 30일 까지\""
         self.assertEqual(self.ask(), ("ok", "1월 30일까지입니다.\n홈페이지 글: 2026 겨울 축제\nneedro.win/post/" + pid(2)))
         self.assertIn("[2] guides, 2026-12-18, ", self.seen[0])
         self.assertEqual(self.ask()[0], "cached")
         self.assertIn("\nWebsite post: ", self.ask("when is the winter festival?")[1])
 
     def test_invented_source_is_dropped(self):
-        self.export([(1, "첫 글", "가")])
+        self.export([(1, "첫 글", "가나다라마바")])
         self.mk()
-        for bad in ("SOURCE: 9", "SOURCE: 0", "source: needro.win/post/abc", "**SOURCE: none**"):
+        # no such post, no words, words that are not in the post, too few words
+        for bad in ("SOURCE: 9 가나다라", "SOURCE: 1", "SOURCE: 1 의상 코인 300개", "SOURCE: 1 가나", "SOURCE: 0", "source: needro.win/post/abc", "**SOURCE: none**"):
             self.answer = "답\n" + bad
             self.assertEqual(self.ask("질문 " + bad), ("ok", "답"))
 
+    def test_english_answer_uses_the_names_of_the_guide(self):
+        (self.tmp / "guide.md").write_text("- 장소: 구 페이욘 = Old Payon (payo2), 의상 도감 = Costume Album\n- @노점검색 = @storesearch", encoding="utf-8")
+        self.mk()
+        self.answer = "Old Payon (구 페이욘), 의상 도감: @노점검색"
+        self.assertEqual(self.ask("where?")[1], "Old Payon, Costume Album: @storesearch")
+        self.assertEqual(self.ask("어디?")[1], self.answer)
+        self.answer = "Go to Old Payon (구 페이욘 (payo2)) now"
+        self.assertEqual(self.ask("which town?")[1], "Go to Old Payon (payo2) now")
+
     def test_eight_lines_at_most(self):
-        self.export([(1, "긴 제목 " * 40, "가")])
+        self.export([(1, "긴 제목 " * 40, "가나다라마바")])
         self.mk(max_lines=8)
-        self.answer = "\n".join("줄 %d" % i for i in range(20)) + "\nSOURCE: 1"
+        self.answer = "\n".join("줄 %d" % i for i in range(20)) + "\nSOURCE: 1 가나다라"
         lines = self.ask()[1].split("\n")
         self.assertEqual(len(lines), 8)
         self.assertTrue(all(len(x.encode("cp949")) <= 90 for x in lines))
