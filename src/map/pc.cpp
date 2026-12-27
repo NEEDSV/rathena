@@ -10387,7 +10387,7 @@ int32 pc_dead(map_session_data *sd,block_list *src)
 
 				if( battle_config.show_mob_info&4 )
 				{// update name with new level
-					clif_name_area(md);
+					clif_name_area_lang(md);
 				}
 			}
 			src = battle_get_master(src); // Maybe Player Summon

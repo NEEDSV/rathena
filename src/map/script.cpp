@@ -20245,9 +20245,9 @@ BUILDIN_FUNC(setunitdata)
 
 		switch (type) {
 			case UMOB_SIZE: md->status.size = md->base_status->size = (unsigned char)value; break;
-			case UMOB_LEVEL: md->level = (uint16)value; clif_name_area(md); break;
-			case UMOB_HP: md->base_status->hp = (uint32)value; status_set_hp(bl, (uint32)value, 0); clif_name_area(md); break;
-			case UMOB_MAXHP: md->base_status->hp = md->base_status->max_hp = (uint32)value; status_set_maxhp(bl, (uint32)value, 0); clif_name_area(md); break;
+			case UMOB_LEVEL: md->level = (uint16)value; clif_name_area_lang(md); break;
+			case UMOB_HP: md->base_status->hp = (uint32)value; status_set_hp(bl, (uint32)value, 0); clif_name_area_lang(md); break;
+			case UMOB_MAXHP: md->base_status->hp = md->base_status->max_hp = (uint32)value; status_set_maxhp(bl, (uint32)value, 0); clif_name_area_lang(md); break;
 			case UMOB_MASTERAID: md->master_id = value; break;
 			case UMOB_MAPID: if (mapname) value = map_mapname2mapid(mapname); unit_warp(bl, (int16)value, 0, 0, CLR_TELEPORT); break;
 			case UMOB_X: if (!unit_walktoxy(bl, (int16)value, md->y, 2)) unit_movepos(bl, (int16)value, md->y, 0, 0); break;
@@ -22445,7 +22445,7 @@ BUILDIN_FUNC(bg_monster_set_team)
 	unit_stop_attack( md );
 	unit_stop_walking( md, USW_NONE );
 	md->target_id = md->attacked_id = 0;
-	clif_name_area(md);
+	clif_name_area_lang(md);
 
 	return SCRIPT_CMD_SUCCESS;
 }

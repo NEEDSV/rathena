@@ -2770,7 +2770,7 @@ void mob_damage(mob_data *md, block_list *src, int32 damage)
 	}
 
 	if (battle_config.show_mob_info&3)
-		clif_name_area(md);
+		clif_name_area_lang(md);
 
 #if PACKETVER >= 20120404
 	if (battle_config.monster_hp_bars_info && !map_getmapflag(md->m, MF_HIDEMOBHPBAR)) {
@@ -4294,7 +4294,7 @@ void mob_revive(mob_data *md, uint32 hp)
 	skill_unit_move(md,tick,1);
 	mobskill_use(md, tick, MSC_SPAWN);
 	if (battle_config.show_mob_info&3)
-		clif_name_area(md);
+		clif_name_area_lang(md);
 }
 
 int32 mob_guardian_guildchange(mob_data *md)
@@ -4481,7 +4481,7 @@ int32 mob_class_change (mob_data *md, int32 mob_id)
 	md->target_id = md->attacked_id = md->norm_attacked_id = 0;
 
 	//Need to update name display.
-	clif_name_area(md);
+	clif_name_area_lang(md);
 	return 0;
 }
 
@@ -4491,7 +4491,7 @@ int32 mob_class_change (mob_data *md, int32 mob_id)
 void mob_heal(mob_data *md,uint32 heal)
 {
 	if (battle_config.show_mob_info&3)
-		clif_name_area(md);
+		clif_name_area_lang(md);
 #if PACKETVER >= 20120404
 	if (battle_config.monster_hp_bars_info && !map_getmapflag(md->m, MF_HIDEMOBHPBAR)) {
 		if (md->special_state.ai == AI_ABR || md->special_state.ai == AI_BIONIC) {

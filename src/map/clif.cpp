@@ -10486,6 +10486,17 @@ static int32 clif_name_area_lang_sub( block_list* bl, va_list ap ){
 void clif_name_area_lang( block_list* bl ){
 	nullpo_retv( bl );
 
+	// Also called for every hit on a monster (mob_damage): when both languages show the same
+	// name there is nothing to separate, so keep the single area send.
+	if( bl->type == BL_MOB ){
+		const mob_data& md = reinterpret_cast<const mob_data&>( *bl );
+
+		if( strncmp( mob_display_name( md, NEED_LANG_KR ), mob_display_name( md, NEED_LANG_EN ), NAME_LENGTH ) == 0 ){
+			clif_name_area( bl );
+			return;
+		}
+	}
+
 	map_foreachinallarea( clif_name_area_lang_sub, bl->m, bl->x - AREA_SIZE,
 		bl->y - AREA_SIZE, bl->x + AREA_SIZE, bl->y + AREA_SIZE, BL_PC, bl );
 }
