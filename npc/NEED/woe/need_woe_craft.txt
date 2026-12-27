@@ -30,8 +30,16 @@ payo2,119,118,4	script	신급 장비 제작사#need_woe	4_M_DWARF,{
 	.@n = 0;
 	for (.@i = $@NW_EqStart[.@s]; .@i < $@NW_EqStart[.@s + 1]; ++.@i) {
 		.@need_id[.@n] = $@NW_EqMat[.@i];
-		.@need_amt[.@n] = 1;
+		.@need_amt[.@n] = $@NW_EqAmt[.@i];
 		.@n++;
+	}
+	// 레바레프 더그에게 재료를 이미 맡긴 경우: 글라이프니르 1개로 고유 재료 전부를 대신한다
+	if (.@item == 2629 && countitem($@NW_Gleipnir) > 0) {
+		deletearray .@need_id[0];
+		deletearray .@need_amt[0];
+		.@need_id[0] = $@NW_Gleipnir;
+		.@need_amt[0] = 1;
+		.@n = 1;
 	}
 	.@need_id[.@n] = $@NW_ShardItem;
 	.@need_amt[.@n++] = $@NW_ShardNeed;

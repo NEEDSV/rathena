@@ -116,7 +116,7 @@ OnInit:
 	$@NW_RateFood = 7000;				// +20 요리 재료 1회분 (6종 균등)
 	$@NW_RateBerry = 1500;				// 이그드라실의 열매
 	$@NW_RateCoin = 1000;				// 공성길드 기념주화
-	$@NW_RateUnique = 500;				// 신급 고유 재료 1개. 추첨 방식은 [확정 2026-12-22] 재료 25종 균등 (각 0.2%)
+	$@NW_RateUnique = 500;				// 신급 고유 재료 1개. 종류는 아래 $@NW_EqWeight 비중으로 뽑는다
 	$@NW_BerryItem = 607;	$@NW_BerryAmount = 10;
 	$@NW_CoinItem = 6615;	$@NW_CoinAmount = 30;
 
@@ -144,16 +144,36 @@ OnInit:
 	deletearray $@NW_EqId[0];
 	deletearray $@NW_EqStart[0];
 	deletearray $@NW_EqMat[0];
+	deletearray $@NW_EqAmt[0];
+	deletearray $@NW_EqWeight[0];
 	setarray $@NW_EqId[0], 2629, 2630, 1530, 2410, 2541, 2383;
-	setarray $@NW_EqStart[0], 0, 1, 6, 11, 16, 20, 25;
-	setarray $@NW_EqMat[0], 7058,							// 메긴기오르드
+	setarray $@NW_EqStart[0], 0, 5, 10, 15, 20, 24, 29;
+	setarray $@NW_EqMat[0], 7080, 7081, 7082, 7084, 7085,	// 메긴기오르드 (글라이프니르 재료)
 	                        7073, 7077, 7088, 7090, 7092,	// 브리싱가멘
 	                        7074, 7075, 7078, 7089, 7091,	// 묘르닐
 	                        7076, 7079, 7083, 7086, 7087,	// 슬레이프니르
 	                        7835, 7836, 7837, 7838,			// 아스프리카
 	                        7830, 7831, 7832, 7833, 7834;	// 브륀힐트
+	// 제작에 필요한 개수 [확정 2026-12-27]: 하위 4종은 원본 퀘스트 수량, 상위 2종(아스프리카, 브륀힐트)은 3개씩
+	setarray $@NW_EqAmt[0], 4, 5, 4, 3, 3,
+	                        4, 4, 3, 3, 3,
+	                        2, 4, 5, 5, 5,
+	                        3, 5, 3, 4, 3,
+	                        3, 3, 3, 3,
+	                        3, 3, 3, 3, 3;
+	// 상자에서 고유 재료가 나왔을 때의 종류별 비중 [확정 2026-12-27]: 상위 2종 재료는 절반 (합 49, 하위 약 0.20%, 상위 약 0.10%)
+	setarray $@NW_EqWeight[0], 2, 2, 2, 2, 2,
+	                           2, 2, 2, 2, 2,
+	                           2, 2, 2, 2, 2,
+	                           2, 2, 2, 2, 2,
+	                           1, 1, 1, 1,
+	                           1, 1, 1, 1, 1;
+	$@NW_EqWeightSum = 0;
+	for (.@i = 0; .@i < getarraysize($@NW_EqWeight); ++.@i)
+		$@NW_EqWeightSum += $@NW_EqWeight[.@i];
+	$@NW_Gleipnir = 7058;	// 레바레프 더그가 메긴기오르드 재료로 만들어 주는 완제품. 제작사는 이것도 받는다
 
-	// ---- 제작 비용 (장비 1개, 고유 재료 각 1개 + 아래 전부, 성공률 100%) [시험] ----
+	// ---- 제작 비용 (장비 1개, 고유 재료 $@NW_EqAmt 개씩 + 아래 전부, 성공률 100%) [시험] ----
 	$@NW_ShardItem = 900174;	$@NW_ShardNeed = 210;	// 신의 파편
 	$@NW_CraftCoin = 6615;		$@NW_CraftCoinNeed = 1500;	// 공성길드 기념주화
 	$@NW_CraftZeny = 100000000;
@@ -167,6 +187,7 @@ OnInit:
 	copyarray .@id[getarraysize(.@id)], $@NW_FoodId[0], getarraysize($@NW_FoodId);
 	copyarray .@id[getarraysize(.@id)], $@NW_EqId[0], getarraysize($@NW_EqId);
 	copyarray .@id[getarraysize(.@id)], $@NW_EqMat[0], getarraysize($@NW_EqMat);
+	.@id[getarraysize(.@id)] = $@NW_Gleipnir;
 	.@id[getarraysize(.@id)] = $@NW_BerryItem;
 	.@id[getarraysize(.@id)] = $@NW_CoinItem;
 	.@id[getarraysize(.@id)] = $@NW_ShardItem;
@@ -178,6 +199,7 @@ OnInit:
 		}
 	}
 	if (getarraysize($@NW_FoodId) != getarraysize($@NW_FoodAmt) || $@NW_FoodStart[6] != getarraysize($@NW_FoodId) || $@NW_EqStart[6] != getarraysize($@NW_EqMat)
+		|| getarraysize($@NW_EqAmt) != getarraysize($@NW_EqMat) || getarraysize($@NW_EqWeight) != getarraysize($@NW_EqMat)
 		|| getarraysize($@NW_FixId) != getarraysize($@NW_FixAmt))
 		.@bad++;
 	if (.@bad)

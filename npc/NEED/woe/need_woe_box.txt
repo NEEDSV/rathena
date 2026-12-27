@@ -102,7 +102,10 @@ function	script	F_NEED_WOE_OpenBox	{
 		.@kind = 2;
 	else {
 		.@kind = 3;
-		.@pick = rand(getarraysize($@NW_EqMat));	// 고유 재료 전체에서 균등 (장비를 먼저 뽑지 않는다)
+		// 고유 재료 전체에서 비중대로 (장비를 먼저 뽑지 않는다)
+		.@w = rand($@NW_EqWeightSum);
+		for (.@pick = 0; .@w >= $@NW_EqWeight[.@pick]; ++.@pick)
+			.@w -= $@NW_EqWeight[.@pick];
 		if (.@forced && $@NW_ForcePick > 0 && $@NW_ForcePick <= getarraysize($@NW_EqMat))
 			.@pick = $@NW_ForcePick - 1;
 	}
