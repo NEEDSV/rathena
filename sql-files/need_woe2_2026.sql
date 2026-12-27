@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS `need_woe_round` (
   `confirm` tinyint unsigned NOT NULL DEFAULT 0 COMMENT '1 asked 2 done 3 missed 4 cancelled 5 superseded',
   `confirm_deadline` bigint NOT NULL DEFAULT 0,
   `state` tinyint unsigned NOT NULL DEFAULT 0 COMMENT '0 collecting 1 siege over, not enough 2 entitled',
-  `reason` tinyint unsigned NOT NULL DEFAULT 0 COMMENT '1 guild 2 stay 3 contribution 4 defense check',
+  `reason` tinyint unsigned NOT NULL DEFAULT 0 COMMENT '1 guild 2 stay 3 contribution 4 defense check 5 same IP as a rewarded account',
   `cash` int unsigned NOT NULL DEFAULT 0,
   `box_item` int unsigned NOT NULL DEFAULT 0,
   `box_amount` int unsigned NOT NULL DEFAULT 0,
@@ -32,6 +32,15 @@ CREATE TABLE IF NOT EXISTS `need_woe_round` (
   PRIMARY KEY (`siege_date`,`interval_no`,`account_id`),
   KEY `account` (`account_id`,`state`,`siege_date`),
   KEY `open_rows` (`state`,`siege_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- One client address is rewarded for one account per siege: the first account that earned a reward.
+-- Accounts in the shared family list (@needfamily, need_summer_attendance_family_* event_id 0) are exempt.
+CREATE TABLE IF NOT EXISTS `need_woe_ip` (
+  `siege_date` int unsigned NOT NULL COMMENT 'yyyymmdd KST',
+  `ip` varchar(15) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL,
+  `account_id` int unsigned NOT NULL,
+  PRIMARY KEY (`siege_date`,`ip`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Castle of the week: one row per siege date. A castle with started_at > 0 is not drawn again

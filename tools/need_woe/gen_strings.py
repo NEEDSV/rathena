@@ -29,6 +29,8 @@ S = [
      "[WoE 2.0] %d min reached, reward no. %d: %d Cash, %d supply box(es)"),
     ("LEFT", "[신공성] 받지 못한 보상이 있습니다. 가방을 비운 뒤 구 페이욘의 공성 깃발(90, 112)을 눌러 주세요.",
      "[WoE 2.0] Some rewards could not be delivered. Make room and click the Siege Flag in Old Payon (90, 112)."),
+    ("SAME_IP", "[신공성] 같은 IP의 다른 계정이 이번 공성 보상을 받고 있어 이 계정은 보상을 받을 수 없습니다.",
+     "[WoE 2.0] Another account on the same IP is receiving this siege's rewards, so this account cannot be rewarded."),
     ("END_STAY", "[신공성] 공성이 끝났습니다. 남은 누적 %d분 %d초는 %d분이 되지 않아 보상이 없습니다.",
      "[WoE 2.0] The siege is over. The remaining %d min %d s did not reach %d minutes."),
     ("END_CONTRIB", "[신공성] 공성이 끝났습니다. 마지막 %d분은 참여 기록이 없어 보상이 없습니다.",

@@ -51,6 +51,7 @@ constexpr int32 MARKER_SLOTS = 8;             // one account variable per week, 
 constexpr int64 CLAIM_DAYS = 7 * (MARKER_SLOTS - 1);
 constexpr int32 TICK_MS = 100;
 constexpr int64 FLUSH_MS = 10 * 1000;
+constexpr int64 FAMILY_MS = 60 * 1000;        // an approval during the siege works after a minute at most
 constexpr unsigned long COLOR_OK = 0x00FF88;
 constexpr unsigned long COLOR_INFO = 0xFFFF66;
 constexpr unsigned long COLOR_WARN = 0xFF8866;
@@ -92,6 +93,9 @@ struct s_record {
 	uint8 contrib = 0;
 	uint8 confirm = NEED_WOE_CONFIRM_NONE;
 	int64 deadline = 0;        // epoch ms
+	uint32 ip = 0;             // client address while collecting; 0 = not seen since the restart
+	uint32 order = 0;          // who started first (two accounts of one address in the same tick)
+	bool ip_told = false;
 	bool dirty = false;
 };
 
@@ -112,9 +116,12 @@ int64 siege_start = 0;         // epoch ms
 int64 last_ms = 0;
 int64 last_flush = 0;
 uint32 last_owner = 0;
+uint32 last_order = 0;
 int32 finished_date = 0;       // the siege of this date is over in this process
 
 std::unordered_map<uint32, s_record> records;          // account id -> progress in this siege
+std::unordered_map<uint32, uint32> ip_owner;           // client address -> the one account it is rewarded for in this siege
+std::unordered_map<uint32, std::pair<bool, int64>> family; // account id -> in the approved family list, checked at (real ms)
 std::unordered_map<uint32, int64> fighting;            // account id -> last fight (epoch ms)
 std::unordered_set<uint32> unpaid;                     // accounts with a reward that did not fit
 std::vector<std::string> sql_retry;
@@ -267,8 +274,12 @@ bool sql_ready() {
 			sql_ok = SQL_SUCCESS == Sql_QueryStr(mmysql_handle, "SELECT `siege_date` FROM `need_woe_rotation` LIMIT 0");
 			Sql_FreeResult(mmysql_handle);
 		}
+		if (sql_ok) {
+			sql_ok = SQL_SUCCESS == Sql_QueryStr(mmysql_handle, "SELECT `siege_date` FROM `need_woe_ip` LIMIT 0");
+			Sql_FreeResult(mmysql_handle);
+		}
 		if (!sql_ok)
-			ShowError("NeedWoe: tables `need_woe_round` / `need_woe_log` / `need_woe_rotation` not found; the siege will not start (sql-files/need_woe2_2026.sql).\n");
+			ShowError("NeedWoe: tables `need_woe_round` / `need_woe_log` / `need_woe_rotation` / `need_woe_ip` not found; the siege will not start (sql-files/need_woe2_2026.sql).\n");
 	}
 	return sql_ok;
 }
@@ -341,6 +352,20 @@ void flush(int64 now) {
 /// False on a database error: without it the reward numbers would start over.
 bool load_records() {
 	records.clear();
+	ip_owner.clear();
+	family.clear();
+	if (SQL_ERROR == Sql_Query(mmysql_handle, "SELECT `ip`,`account_id` FROM `need_woe_ip` WHERE `siege_date`=%d", siege_date)) {
+		Sql_ShowDebug(mmysql_handle);
+		return false;
+	}
+	while (SQL_SUCCESS == Sql_NextRow(mmysql_handle)) {
+		char* data[2] = {};
+		for (int32 i = 0; i < 2; ++i)
+			Sql_GetData(mmysql_handle, i, &data[i], nullptr);
+		if (data[0] != nullptr && data[1] != nullptr)
+			ip_owner[str2ip(data[0])] = strtoul(data[1], nullptr, 10);
+	}
+	Sql_FreeResult(mmysql_handle);
 	if (SQL_ERROR == Sql_Query(mmysql_handle, "SELECT `account_id`,`interval_no`,`state`,`char_id`,`guild_id`,`stay_ms`,`zone_ms`,`contrib`,`confirm`,`confirm_deadline` FROM `need_woe_round` "
 		"WHERE `siege_date`=%d ORDER BY `account_id`,`interval_no`", siege_date)) {
 		Sql_ShowDebug(mmysql_handle);
@@ -444,7 +469,54 @@ enum e_reason : int32 {
 	REASON_STAY = 2,
 	REASON_CONTRIB = 3,
 	REASON_CONFIRM = 4,
+	REASON_IP = 5,
 };
+
+/// Client address of the player, 0 when there is no connection.
+uint32 ip_of(const map_session_data* sd) {
+	return sd->fd > 0 && session_isActive(sd->fd) ? session[sd->fd]->client_addr : 0;
+}
+
+/// Operator approved family (@needfamily, the list shared by all NEED contents): only the account limit applies.
+/// A broken list means "no family", like in the other contents. Asked only when the address is taken.
+bool is_family(uint32 account_id) {
+	const int64 now = real_ms();
+	auto& entry = family[account_id];
+	if (entry.second != 0 && now - entry.second < FAMILY_MS)
+		return entry.first;
+	entry = { false, now };
+	if (SQL_ERROR == Sql_Query(mmysql_handle, "SELECT 1 FROM `need_summer_attendance_family_member` `m` JOIN `need_summer_attendance_family_group` `g` "
+		"ON `g`.`event_id`=`m`.`event_id` AND `g`.`family_group_id`=`m`.`family_group_id` "
+		"WHERE `m`.`event_id`=%u AND `m`.`account_id`=%u AND `m`.`active`=1 AND `g`.`active`=1 LIMIT 1", NEED_FAMILY_GLOBAL_EVENT_ID, account_id)) {
+		Sql_ShowDebug(mmysql_handle);
+		return false;
+	}
+	entry.first = SQL_SUCCESS == Sql_NextRow(mmysql_handle);
+	Sql_FreeResult(mmysql_handle);
+	return entry.first;
+}
+
+/// One client address is rewarded for one account per siege: the first that earns a reward. Approved families are exempt.
+bool ip_taken(uint32 ip, uint32 account_id) {
+	const auto it = ip_owner.find(ip);
+	return ip != 0 && it != ip_owner.end() && it->second != account_id && !is_family(account_id);
+}
+
+/// Stored before the reward, so that a restart in the middle of the siege does not open the address again.
+void take_ip(uint32 ip, uint32 account_id) {
+	if (!ip_owner.emplace(ip, account_id).second)
+		return;
+	char buf[160];
+	safesnprintf(buf, sizeof(buf), "INSERT IGNORE INTO `need_woe_ip` (`siege_date`,`ip`,`account_id`) VALUES (%d,'%u.%u.%u.%u',%u)", siege_date, CONVIP(ip), account_id);
+	sql_write(buf);
+}
+
+void tell_ip(map_session_data* sd, s_record& r) {
+	if (r.ip_told)
+		return;
+	r.ip_told = true;
+	tell(sd, COLOR_WARN, NW_S_SAME_IP);
+}
 
 int32 judge(const s_record& r, bool guild_ok) {
 	if (!guild_ok || r.guild_id == 0)
@@ -478,8 +550,12 @@ bool still_in_guild(uint32 account_id, const s_record& r) {
 /// Starts collecting for the next reward (or from zero again), the number of rewards stays.
 void reset_progress(s_record& r, int64 stay = 0) {
 	const int32 round = r.round;
-	const uint32 char_id = r.char_id, guild_id = r.guild_id;
+	const uint32 char_id = r.char_id, guild_id = r.guild_id, ip = r.ip, order = r.order;
+	const bool ip_told = r.ip_told;
 	r = {};
+	r.ip = ip;
+	r.order = order;
+	r.ip_told = ip_told;
 	r.round = round;
 	r.char_id = char_id;
 	r.guild_id = guild_id;
@@ -491,17 +567,30 @@ void reset_progress(s_record& r, int64 stay = 0) {
 void settle_ready(int64 at) {
 	std::vector<std::string> rows;
 	std::vector<std::pair<uint32, int32>> winners;
+	std::vector<std::pair<uint32, uint32>> ready; // order, account id
 
-	for (auto& it : records) {
-		s_record& r = it.second;
-		if (r.round >= cfg.count || judge(r, true) != REASON_NONE)
-			continue;
-		if (!still_in_guild(it.first, r)) {
+	for (const auto& it : records) {
+		// Without an address (restart, not back yet) the reward waits for the player.
+		if (it.second.round < cfg.count && it.second.ip != 0 && judge(it.second, true) == REASON_NONE)
+			ready.push_back({ it.second.order, it.first });
+	}
+	std::sort(ready.begin(), ready.end());
+	for (const auto& entry : ready) {
+		const uint32 account_id = entry.second;
+		s_record& r = records[account_id];
+		if (!still_in_guild(account_id, r)) {
 			reset_progress(r);
 			continue;
 		}
-		rows.push_back(row_values(siege_date, it.first, r, 2, REASON_NONE, at));
-		winners.push_back({ it.first, r.round });
+		if (ip_taken(r.ip, account_id)) {
+			reset_progress(r);
+			if (map_session_data* sd = map_id2sd(account_id); sd != nullptr)
+				tell_ip(sd, r);
+			continue;
+		}
+		take_ip(r.ip, account_id);
+		rows.push_back(row_values(siege_date, account_id, r, 2, REASON_NONE, at));
+		winners.push_back({ account_id, r.round });
 		const int64 surplus = r.stay - cfg.interval * 1000;
 		++r.round;
 		reset_progress(r, std::min(surplus, cfg.interval * 1000));
@@ -540,8 +629,11 @@ void close_records(int64 at) {
 			continue;
 		if (r.confirm == NEED_WOE_CONFIRM_ASKED)
 			r.confirm = NEED_WOE_CONFIRM_MISSED;
-		const int32 reason = judge(r, true);
+		const bool same_ip = ip_taken(r.ip, it.first);
+		const int32 reason = same_ip ? REASON_IP : judge(r, true);
 		rows.push_back(row_values(siege_date, it.first, r, 1, reason, at));
+		if (same_ip)
+			continue;
 		map_session_data* sd = map_id2sd(it.first);
 		if (sd == nullptr || r.stay < 1000)
 			continue;
@@ -611,7 +703,7 @@ void note(map_session_data* sd, uint8 kind) {
 	if (sd->status.guild_id == 0 || sd->m != need_woe_only_m || now_ms() >= siege_end())
 		return;
 	s_record& r = records[sd->status.account_id];
-	if (r.round >= cfg.count)
+	if (r.round >= cfg.count || ip_taken(ip_of(sd), sd->status.account_id))
 		return;
 	if (r.guild_id != 0 && r.char_id == sd->status.char_id && r.guild_id != static_cast<uint32>(sd->status.guild_id))
 		reset_progress(r);
@@ -713,6 +805,17 @@ void accrue(int64 dt, int64 at) {
 			}
 			r.char_id = sd->status.char_id;
 			r.guild_id = guild_id;
+		}
+		if (r.order == 0)
+			r.order = ++last_order;
+		if (const uint32 ip = ip_of(sd); ip != 0)
+			r.ip = ip;
+		if (ip_taken(r.ip, sd->status.account_id)) {
+			// Another account of this address is already rewarded in this siege.
+			if (r.stay != 0 || r.contrib != 0 || r.confirm != NEED_WOE_CONFIRM_NONE)
+				reset_progress(r);
+			tell_ip(sd, r);
+			continue;
 		}
 		const int64 minutes = r.stay / 60000;
 		r.stay += dt;
@@ -857,6 +960,7 @@ void prepare_castle(int64 now) {
 void stop_siege(bool settled) {
 	running = false;
 	records.clear();
+	ip_owner.clear();
 	fighting.clear();
 	if (settled)
 		finished_date = siege_date;
@@ -1270,6 +1374,7 @@ int64 need_woe_my_info(map_session_data* sd, int32 what) {
 		case 6: return sd->m == need_woe_only_m && in_zone(sd) ? 1 : 0;
 		case 7: return is_fighting(sd->status.account_id, now_ms()) ? 1 : 0;
 		case 8: return r.round; // rewards so far
+		case 9: return ip_taken(ip_of(sd), sd->status.account_id) ? 1 : 0; // another account of this address is rewarded
 		default: return 0;
 	}
 }
@@ -1405,6 +1510,7 @@ void need_woe_final() {
 	need_woe_only_m = -1;
 	forget_castle();
 	records.clear();
+	ip_owner.clear();
 	fighting.clear();
 	unpaid.clear();
 }
