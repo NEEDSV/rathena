@@ -1,0 +1,466 @@
+//===== NEED Script ==========================================
+//= 락 릿지 통합 안내 NPC / 정책값 / 공용 함수
+//===== Description: =========================================
+//= 구 페이욘에서 락 릿지 일일퀘스트 현황, 코인 교환, 장비와 인챈트, 이동, 메인 스토리를 안내합니다.
+//= - 조회, 안내, 이동만 합니다. 퀘스트 변수와 아이템은 바꾸지 않습니다.
+//= - 배치: payo2,93,118 (EP16.2 98,118 / EP16.1 103,118 과 같은 줄)
+//= - 길드창고 NPC 는 두지 않습니다 (@길드창고 사용).
+//============================================================
+
+// ============================================================
+// 락 릿지 정책값
+//   검증용 기본안입니다. 이곳의 값만 바꾸면 화면 안내와 실제 지급/차감이 함께 바뀝니다.
+//   바꾼 뒤에는 맵 서버 재시작 또는 스크립트 리로드가 필요합니다.
+// ============================================================
+-	script	NEED_RockRidge_Config	-1,{
+	end;
+OnInit:
+	$@RR_MAIN_LV = 100;	// 메인 스토리 시작 레벨
+	$@RR_MAIN_COIN = 20;	// 메인 완료 코인 (원본 200)
+	$@RR_MAIN_BEXP = 2500000;	// 메인 완료 Base 경험치 (quest_exp_rate 적용 전)
+	$@RR_MAIN_JEXP = 1200000;	// 메인 완료 Job 경험치 (quest_exp_rate 적용 전)
+	$@RR_SHIP_FEE = 0;	// 재승선 운임 (원본 10,000 제니). 첫 승선과 귀환은 항상 무료
+	$@RR_ELITE_LV = 140;	// 수호자 정예 의뢰 레벨
+	$@RR_FLAME_LV = 140;	// 불꽃 축제 준비 레벨
+	$@RR_GAS_REC_LV = 140;	// 가스 의뢰 권장 레벨 (표시만, 수락 제한 없음)
+	$@RR_ENCH_COST = 2;	// 인챈트 1회 코인
+	$@RR_RESET_COST = 2;	// 인챈트 초기화 코인
+	$@RR_BREAK_ACC = 45;	// 초기화 파손 확률(%): 액세서리
+	$@RR_BREAK_ARMOR = 30;	// 초기화 파손 확률(%): 갑옷, 걸칠것
+	$@RR_ZENY_GARMENT = 3000000;	// 제니 상인 걸칠것 가격
+	$@RR_ZENY_ACC = 1500000;	// 제니 상인 액세서리 가격
+	$@RR_COSTUME = 0;	// 1 = 의상 2종(31140, 31141)을 코인 교환 목록에 추가
+
+	// 일일 의뢰 12종: 대기(쿨타임) 퀘스트 번호와 코인. 합계 23, 일반 9종(정예/가스/불꽃 제외) 14
+	setarray $@rr_cd[0],	9459, 12404, 12382, 12411, 12390, 12398, 1329, 1332, 9461, 16079, 1299, 14673;
+	setarray $@rr_coin[0],	1,    2,     1,     2,     2,     3,     1,    2,    1,    2,     3,    3;
+
+	// 하워드 코인 교환 목록
+	setarray $@rr_shop_id[0], 15176, 15177, 15178, 15179, 15180, 20834, 22131, 16060, 26107;
+	setarray $@rr_shop_price[0], 24, 24, 24, 24, 24, 150, 150, 180, 300;
+	if ($@RR_COSTUME) {
+		setarray $@rr_shop_id[9], 31140, 31141;
+		setarray $@rr_shop_price[9], 100, 100;
+	}
+	end;
+}
+
+// 일일 의뢰 코인 수. getarg(0): 대기 퀘스트 번호
+function	script	F_NEED_RR_DailyCoin	{
+	.@i = inarray($@rr_cd, getarg(0));
+	return (.@i < 0) ? 0 : $@rr_coin[.@i];
+}
+
+function	script	F_NEED_RR_DailyName	{
+	switch (getarg(0)) {
+	case 9459:	return needtr("파이프 청소", "Pipe Cleaning");
+	case 12404:	return needtr("담수시설 배관 정비", "Desalination Pipes");
+	case 12382:	return needtr("신대륙 식품 공급자", "Food Supplier");
+	case 12411:	return needtr("거상과의 계약", "Exotic Merchant's Deal");
+	case 12390:	return needtr("락 릿지의 수호자 (일반)", "Guardian of Rock Ridge (Normal)");
+	case 12398:	return needtr("락 릿지의 수호자 (정예)", "Guardian of Rock Ridge (Elite)");
+	case 1329:	return needtr("바둑이의 분실물 찾기", "Spotty's Lost Items");
+	case 1332:	return needtr("바둑이의 복수", "Avenging Spotty");
+	case 9461:	return needtr("광석 조각 모으기", "Collecting Ore Fragments");
+	case 16079:	return needtr("가족의 평화", "Peace of the Family");
+	case 1299:	return needtr("가스! 가스!", "Gas! Gas!");
+	case 14673:	return needtr("불꽃 축제 준비", "Firework Festival");
+	}
+	return "";
+}
+
+// 의뢰인과 위치
+function	script	F_NEED_RR_DailyWhere	{
+	switch (getarg(0)) {
+	case 9459:	return needtr("도노반 (락 릿지 138,157)", "Donovan (Rock Ridge 138,157)");
+	case 12404:	return needtr("담수시설 관리소장 (락 릿지 334,135)", "Desalination Facility Manager (Rock Ridge 334,135)");
+	case 12382:	return needtr("급식 담당자 (락 릿지 357,163)", "Food Distributer (Rock Ridge 357,163)");
+	case 12411:	return needtr("이국의 상인 (락 릿지 231,254)", "Exotic Merchant (Rock Ridge 231,254)");
+	case 12390:	return needtr("강철 자경단 (락 릿지 357,155)", "Steel Vigilante (Rock Ridge 357,155)");
+	case 12398:	return needtr("강철 자경단 (락 릿지 357,152)", "Steel Vigilante (Rock Ridge 357,152)");
+	case 1329:	return needtr("미즈 맥피 (락 릿지 347,65)", "Mrs. McPhy (Rock Ridge 347,65)");
+	case 1332:	return needtr("미스터 맥피 (락 릿지 344,61)", "Mr. McPhy (Rock Ridge 344,61)");
+	case 9461:	return needtr("웅크린 말 (키와와 사막 262,90)", "Crouched Horse (Kiwawa Desert 262,90)");
+	case 16079:	return needtr("캑터론 씨 (키와와 사막 341,133)", "Mrs. Cacturon (Kiwawa Desert 341,133)");
+	case 1299:	return needtr("병약한 가스트 (바위 광산 앞 필드 295,328)", "Frail Ghast (field before the mine 295,328)");
+	case 14673:	return needtr("데몬 (지하수로 164,80)", "Demon (underground waterway 164,80)");
+	}
+	return "";
+}
+
+// 할 일 요약
+function	script	F_NEED_RR_DailyTask	{
+	switch (getarg(0)) {
+	case 9459:	return needtr("지하수로의 말미잘 20마리 처치", "Defeat 20 sea anemones in the waterway");
+	case 12404:	return needtr("붉은색, 푸른색, 노란색, 하얀색 배관을 하나씩 정비", "Repair one red, blue, yellow and white pipe");
+	case 12382:	return needtr("무작위로 정해지는 식재료 1종 전달 (50~160개)", "Deliver 1 random ingredient (50-160)");
+	case 12411:	return needtr("락 릿지 몬스터 수집품 1종 5개 전달", "Hand over 5 of one Rock Ridge collectible");
+	case 12390:	return needtr("무작위로 정해지는 몬스터 1종 토벌", "Hunt 1 random kind of monster");
+	case 12398:	return needtr("무작위로 정해지는 엘리트 소적단 또는 가스터 토벌", "Hunt random elite bandits or Gasters");
+	case 1329:	return needtr("키와와 사막의 구덩이에서 분실물 찾기", "Find the lost item in a hole in Kiwawa Desert");
+	case 1332:	return needtr("소적단 3종을 각각 3마리 처치", "Defeat 3 of each of the 3 kinds of bandits");
+	case 9461:	return needtr("보라색 광석 조각 10개 전달", "Deliver 10 Purple Ore Fragments");
+	case 16079:	return needtr("코요테 30마리 처치 (첫 회는 주스 믹스 꾸러미 5개 추가)", "Defeat 30 Coyotes (first time: also 5 juice packages)");
+	case 1299:	return needtr("바위 광산의 가스터 20마리 처치", "Defeat 20 Gasters in the mine");
+	case 14673:	return needtr("가스터 15마리 처치, 맹독 가루 10개와 폭발 가루 1개 전달", "Defeat 15 Gasters, bring 10 poison powders and 1 explosive powder");
+	}
+	return "";
+}
+
+// 잠긴 이유. 열려 있으면 빈 문자열. 각 의뢰 NPC 의 실제 수락 조건과 같습니다.
+function	script	F_NEED_RR_DailyLock	{
+	switch (getarg(0)) {
+	case 9459: case 9461: case 16079: case 1299:
+		if (rock_main_quest < 22)
+			return needtr("메인 스토리 완료 필요", "Finish the main story");
+		return "";
+	case 14673:
+		if (rock_main_quest < 22)
+			return needtr("메인 스토리 완료 필요", "Finish the main story");
+		if (BaseLevel < $@RR_FLAME_LV)
+			return needtr("Lv." + $@RR_FLAME_LV + " 필요", "Lv." + $@RR_FLAME_LV + " needed");
+		return "";
+	case 12404: case 12382: case 12390: case 1329:
+		if (BaseLevel < 100)
+			return needtr("Lv.100 필요", "Lv.100 needed");
+		return "";
+	case 12398:
+		if (BaseLevel < $@RR_ELITE_LV)
+			return needtr("Lv." + $@RR_ELITE_LV + " 필요", "Lv." + $@RR_ELITE_LV + " needed");
+		if (isbegin_quest(12389) != 2)
+			return needtr("수호자 (일반) 소개 필요", "Meet the normal Vigilante first");
+		return "";
+	case 1332:
+		if (isbegin_quest(1322) != 2)
+			return needtr("바둑이의 분실물 찾기 첫 완료 필요", "Finish Spotty's Lost Items once");
+		return "";
+	}
+	return "";	// 12411 거상과의 계약: 조건 없음
+}
+
+// 진행 중 여부. 0 = 받지 않음, 1 = 진행 중
+function	script	F_NEED_RR_DailyBusy	{
+	switch (getarg(0)) {
+	case 9459:	return isbegin_quest(9458) == 1;
+	case 12404:	setarray .@q[0], 12405, 12406, 12407, 12408, 12409; break;
+	case 12382:	setarray .@q[0], 12383, 12384, 12385, 12386, 12387, 12388; break;
+	case 12390:	setarray .@q[0], 12391, 12392, 12393, 12394, 12395, 12396; break;
+	case 12398:	setarray .@q[0], 12399, 12400, 12401, 12402; break;
+	case 1329:	setarray .@q[0], 1321, 1322, 1323, 1324, 1325, 1326, 1327, 1328; break;
+	case 1332:	return isbegin_quest(1331) == 1;
+	case 9461:	return isbegin_quest(9460) == 1;
+	case 16079:	return isbegin_quest(16078) == 1 || isbegin_quest(16080) == 1;
+	case 1299:	return isbegin_quest(1298) == 1;
+	case 14673:	return isbegin_quest(14672) == 1;
+	}
+	for (.@i = 0; .@i < getarraysize(.@q); ++.@i) {
+		if (isbegin_quest(.@q[.@i]) == 1)
+			return 1;
+	}
+	return 0;
+}
+
+// 상태. 0 = 진행 가능, 1 = 진행 중, 2 = 오늘 완료, 3 = 잠김
+function	script	F_NEED_RR_DailyState	{
+	.@t = checkquest(getarg(0),PLAYTIME);
+	if (.@t == 0 || .@t == 1)
+		return 2;
+	if (callfunc("F_NEED_RR_DailyLock", getarg(0)) != "")
+		return 3;
+	return callfunc("F_NEED_RR_DailyBusy", getarg(0));
+}
+
+// 오늘 현황. 결과는 @rr_open / @rr_done / @rr_remain (잠긴 의뢰는 합계에서 제외)
+function	script	F_NEED_RR_DailyStatus	{
+	@rr_open = 0;
+	@rr_done = 0;
+	@rr_remain = 0;
+	for (.@i = 0; .@i < getarraysize($@rr_cd); ++.@i) {
+		.@s = callfunc("F_NEED_RR_DailyState", $@rr_cd[.@i]);
+		if (.@s == 3)
+			continue;
+		++@rr_open;
+		if (.@s == 2)
+			++@rr_done;
+		else
+			@rr_remain += $@rr_coin[.@i];
+	}
+	return @rr_remain;
+}
+
+// 다음 초기화(매일 04시, 서버 시각)까지 남은 시간
+function	script	F_NEED_RR_ResetText	{
+	.@min = 4 * 60 - (gettime(DT_HOUR) * 60 + gettime(DT_MINUTE));
+	if (.@min <= 0)
+		.@min += 1440;
+	return needtr("매일 04시 (" + (.@min / 60) + "시간 " + (.@min % 60) + "분 뒤)", "Every day at 04:00 (in " + (.@min / 60) + "h " + (.@min % 60) + "m)");
+}
+
+// 하워드/통합 안내가 함께 쓰는 교환 목록은 NEED_RockRidge_Config 의 $@rr_shop_id / $@rr_shop_price 입니다.
+function	script	F_NEED_RR_CoinShop	{
+	return getarraysize($@rr_shop_id);
+}
+
+// 메인 스토리에서 다음에 할 일을 출력합니다. 분실 복구 방법을 포함합니다.
+function	script	F_NEED_RR_MainNext	{
+	switch (rock_main_quest) {
+	case 0:
+		if (BaseLevel < $@RR_MAIN_LV)
+			mes needtr("Base Lv." + $@RR_MAIN_LV + "부터 시작할 수 있습니다.", "The story starts from Base Lv." + $@RR_MAIN_LV + ".");
+		mes needtr("알베르타 항구(240,103)의 ^4d4dff카람 푸치^000000에게 말을 거세요.", "Talk to ^4d4dffKaram Pucci^000000 at the Alberta harbor (240,103).");
+		break;
+	case 1: case 3:
+		mes needtr("락 릿지(80,218)의 ^4d4dff코스텔 시장^000000에게 말을 거세요.", "Talk to ^4d4dffMayor Costello^000000 in Rock Ridge (80,218).");
+		break;
+	case 2: case 4: case 6: case 9:
+		mes needtr("보안관 사무실(입구 241,218)의 ^4d4dff아이어트 워프^000000에게 말을 거세요.", "Talk to ^4d4dffWyatt Warp^000000 in the Sheriff's Office (entrance 241,218).");
+		break;
+	case 5:
+		mes needtr("키와와 사막(156,312)의 ^4d4dff운행을 멈춘 화물열차^000000를 조사하세요.", "Check the ^4d4dffUnmoving Freight Train^000000 in Kiwawa Desert (156,312).");
+		break;
+	case 7:
+		mes needtr("보안관 사무실의 ^4d4dff이보카 스쿠디^000000에게 말을 거세요.", "Talk to ^4d4dffIvoka Skudi^000000 in the Sheriff's Office.");
+		break;
+	case 8:
+		mes needtr("보안관 사무실 유치장의 ^4d4dff죠니 제임스^000000에게 말을 거세요.", "Talk to ^4d4dffJohnny James^000000 in the jail of the Sheriff's Office.");
+		break;
+	case 10:
+		mes needtr("락 릿지(288,193)의 ^4d4dff숀 맥커디^000000에게 말을 거세요.", "Talk to ^4d4dffShawn McCurdy^000000 in Rock Ridge (288,193).");
+		break;
+	case 11: case 12:
+		mes needtr("바위 광산 앞 필드(347,216)의 ^4d4dff숀^000000에게 말을 걸어 광산 2층으로 들어가세요.", "Talk to ^4d4dffShawn^000000 in the field before the mine (347,216) to enter the second floor.");
+		if (rock_main_quest == 12)
+			mes needtr("보랏빛 광석에서 ^4d4dff보라색 광석 1개^000000를 얻어 숀에게 보여 주세요.", "Get ^4d4dff1 Purple Ore^000000 from the purple ore veins and show it to Shawn.");
+		break;
+	case 13:
+		mes needtr("바위 광산 앞 필드(279,313)의 ^4d4dff움푹 파인 바위^000000를 세 번 두드려 알버트를 만나세요.", "Knock three times on the ^4d4dffConcaved Rock^000000 in the field before the mine (279,313) to meet Albert.");
+		break;
+	case 14:
+		if (countitem(25249) > 0)
+			mes needtr("^4d4dff소적단의 갈기털^000000을 유치장의 죠니 제임스에게 보여 주세요.", "Show ^4d4dffAlbert's mane^000000 to Johnny James in the jail.");
+		else {
+			mes needtr("^FF0000소적단의 갈기털이 소지품에 없습니다.^000000", "^FF0000The mane is not in your inventory.^000000");
+			mes needtr("창고를 먼저 확인하고, 없다면 움푹 파인 바위(279,313)를 두드려 알버트에게 다시 받으세요.", "Check your storage first. If it is not there, knock on the Concaved Rock (279,313) to get another from Albert.");
+		}
+		break;
+	case 15:
+		mes needtr("보안관 사무실의 ^4d4dff아이어트 워프^000000에게 광석의 위치를 알려 주세요.", "Tell ^4d4dffWyatt Warp^000000 in the Sheriff's Office where the ores are.");
+		break;
+	case 16:
+		mes needtr("바위 광산 앞 필드(347,216)의 숀을 통해 광산 2층으로 들어가, 그곳의 ^4d4dff숀^000000에게 말을 거세요.", "Enter the second floor through Shawn (347,216) and talk to ^4d4dffShawn^000000 inside.");
+		break;
+	case 17: case 18:
+		mes needtr("광산 2층 북쪽(97,120)의 ^4d4dff망가진 승강기^000000를 조사하세요.", "Check the ^4d4dffBroken Elevator^000000 in the north of the second floor (97,120).");
+		if (rock_main_quest == 18)
+			mes needtr("나타난 소적단을 처치한 뒤 다시 조사하면 광석 상자를 찾을 수 있습니다.", "Defeat the bandits that appeared, then check it again to find the ore box.");
+		break;
+	case 19:
+		mes needtr("광산 2층 입구의 ^4d4dff숀^000000에게 상자를 찾았다고 알려 주세요.", "Tell ^4d4dffShawn^000000 at the second floor entrance that you found the box.");
+		break;
+	case 20:
+		mes needtr("소적단 3종을 각각 3마리 처치하고, 갈색 머플러 5개와 도적단 스카프 5개를 모으세요.", "Defeat 3 of each of the 3 kinds of bandits, and collect 5 Brown Mufflers and 5 Bandit's Scarves.");
+		mes needtr("현재 갈색 머플러 " + countitem(25283) + "개, 도적단 스카프 " + countitem(25278) + "개", "Now: " + countitem(25283) + " Brown Mufflers, " + countitem(25278) + " Bandit's Scarves");
+		mes needtr("모두 모았으면 움푹 파인 바위(279,313)를 두드려 알버트를 만나세요.", "When you have them all, knock on the Concaved Rock (279,313) to meet Albert.");
+		break;
+	case 21:
+		mes needtr("^4d4dff보라색 광석 상자^000000를 갖고 보안관 사무실의 아이어트 워프에게 보고하세요.", "Report to Wyatt Warp in the Sheriff's Office with the ^4d4dffPurple Ore Box^000000.");
+		if (countitem(25248) < 1)
+			mes needtr("상자가 소지품에 없습니다. 창고에 있으면 꺼내고, 잃어버렸으면 워프에게 말하면 다시 받을 수 있습니다.", "The box is not in your inventory. Take it out of storage, or if you lost it, Warp will give you another.");
+		break;
+	default:
+		mes needtr("^00AA00락 릿지 메인 스토리를 완료했습니다.^000000", "^00AA00You have finished the Rock Ridge main story.^000000");
+		mes needtr("이제 일일 의뢰로 코인을 모을 수 있습니다.", "You can now collect coins from the daily requests.");
+	}
+	return;
+}
+
+payo2,93,118,4	script	락 릿지 통합 안내::Rock Ridge Guide#need	4_M_YATTWARP,{
+	.@n$ = needtr("[락 릿지 통합 안내]", "[Rock Ridge Guide]");
+L_Main:
+	setdialogsize(460,400);
+	callfunc "F_NEED_RR_DailyStatus";
+	mes .@n$;
+	mes needtr("황금과 기회의 땅, ^4d4dff락 릿지^000000에 오신 것을 환영합니다.", "Welcome to ^4d4dffRock Ridge^000000, the land of gold and opportunity.");
+	mes "";
+	mes needtr("보유 락 릿지 코인: ^4d4dff" + countitem(25250) + "개^000000", "Rock Ridge Coins you hold: ^4d4dff" + countitem(25250) + "^000000");
+	mes needtr("오늘 완료한 의뢰: ^00AA00" + @rr_done + " / " + @rr_open + "^000000 (개방된 의뢰 기준)", "Finished today: ^00AA00" + @rr_done + " / " + @rr_open + "^000000 (unlocked requests)");
+	mes needtr("오늘 더 받을 수 있는 코인: ^FF0000" + @rr_remain + "개^000000", "Coins still available today: ^FF0000" + @rr_remain + "^000000");
+	mes needtr("다음 초기화: ", "Next reset: ") + callfunc("F_NEED_RR_ResetText");
+	if (@rr_open < getarraysize($@rr_cd))
+		mes needtr("^777777잠긴 의뢰 " + (getarraysize($@rr_cd) - @rr_open) + "종은 합계에서 제외했습니다.^000000", "^777777" + (getarraysize($@rr_cd) - @rr_open) + " locked requests are not counted.^000000");
+	next;
+	switch( select(
+		needtr("오늘의 일퀘 현황", "Today's Daily Status"),
+		needtr("일일퀘스트 안내", "Daily Quest Guide"),
+		needtr("락 릿지 코인 교환 안내", "Rock Ridge Coin Exchange"),
+		needtr("장비 및 인챈트 안내", "Equipment and Enchants"),
+		needtr("락 릿지 이동", "Travel to Rock Ridge"),
+		needtr("메인 스토리 안내", "Main Story Guide"),
+		needtr("그만두기", "Quit")
+	) ) {
+	case 1: goto L_Status;
+	case 2: goto L_Daily;
+	case 3: goto L_Exchange;
+	case 4: goto L_Equip;
+	case 5: goto L_Travel;
+	case 6: goto L_Story;
+	default: close;
+	}
+
+L_Status:
+	setdialogsize(480,420);
+	.@size = getarraysize($@rr_cd);
+	mes needtr("[오늘의 일퀘 현황]", "[Today's Daily Status]");
+	for (.@i = 0; .@i < .@size; ++.@i) {
+		.@cd = $@rr_cd[.@i];
+		switch (callfunc("F_NEED_RR_DailyState", .@cd)) {
+		case 0: .@st$ = needtr("^4d4dff[진행 가능]^000000 ", "^4d4dff[Available]^000000 "); .@why$ = ""; break;
+		case 1: .@st$ = needtr("^FF9900[진행 중]^000000 ", "^FF9900[In progress]^000000 "); .@why$ = ""; break;
+		case 2: .@st$ = needtr("^00AA00[완료]^000000 ", "^00AA00[Done]^000000 "); .@why$ = ""; break;
+		case 3: .@st$ = needtr("^888888[잠김]^000000 ", "^888888[Locked]^000000 "); .@why$ = " ^888888" + callfunc("F_NEED_RR_DailyLock", .@cd) + "^000000"; break;
+		}
+		mes .@st$ + callfunc("F_NEED_RR_DailyName", .@cd) + needtr(" (코인 " + $@rr_coin[.@i] + ")", " (" + $@rr_coin[.@i] + ")") + .@why$;
+	}
+	next;
+	callfunc "F_NEED_RR_DailyStatus";
+	mes needtr("[오늘의 일퀘 현황]", "[Today's Daily Status]");
+	mes needtr("오늘 완료 ^00AA00" + @rr_done + " / " + @rr_open + "^000000, 남은 코인 ^FF0000" + @rr_remain + "개^000000", "Finished ^00AA00" + @rr_done + " / " + @rr_open + "^000000, coins left ^FF0000" + @rr_remain + "^000000");
+	mes needtr("초기화: ", "Reset: ") + callfunc("F_NEED_RR_ResetText");
+	mes needtr("진행 중인 의뢰는 04시가 지나도 사라지지 않습니다.", "Requests in progress are kept after 04:00.");
+	next;
+	goto L_Main;
+
+L_Daily:
+	setdialogsize(480,380);
+	.@size = getarraysize($@rr_cd);
+	.@menu$ = "";
+	for (.@i = 0; .@i < .@size; ++.@i)
+		.@menu$ += callfunc("F_NEED_RR_DailyName", $@rr_cd[.@i]) + ":";
+	.@s = select(.@menu$ + needtr("메인 메뉴로 돌아가기", "Back to Main Menu")) - 1;
+	if (.@s >= .@size)
+		goto L_Main;
+	.@cd = $@rr_cd[.@s];
+	mes "[" + callfunc("F_NEED_RR_DailyName", .@cd) + "]";
+	mes needtr("의뢰인: ^4d4dff", "From: ^4d4dff") + callfunc("F_NEED_RR_DailyWhere", .@cd) + "^000000";
+	mes needtr("할 일: ", "Task: ") + callfunc("F_NEED_RR_DailyTask", .@cd);
+	mes needtr("보상: 락 릿지 코인 " + $@rr_coin[.@s] + "개와 경험치", "Reward: " + $@rr_coin[.@s] + " Rock Ridge Coins and EXP");
+	.@why$ = callfunc("F_NEED_RR_DailyLock", .@cd);
+	if (.@why$ != "")
+		mes needtr("^FF0000조건: ", "^FF0000Requirement: ") + .@why$ + "^000000";
+	if (.@cd == 1299)
+		mes needtr("권장 레벨: Lv." + $@RR_GAS_REC_LV + " 이상 (수락 제한은 없습니다)", "Recommended: Lv." + $@RR_GAS_REC_LV + "+ (no level limit to accept)");
+	if (.@cd == 12411)
+		mes needtr("※ 도적단 스카프와 갈색 머플러는 메인 스토리에, 맹독 가루는 불꽃 축제 준비에 쓰입니다.", "* Scarves and mufflers are needed for the main story, poison powders for the Firework Festival.");
+	next;
+	goto L_Daily;
+
+L_Exchange:
+	setdialogsize(480,420);
+	callfunc "F_NEED_RR_CoinShop";
+	.@size = getarraysize($@rr_shop_id);
+	mes needtr("[락 릿지 코인 교환]", "[Rock Ridge Coin Exchange]");
+	mes needtr("보유 코인: ^4d4dff" + countitem(25250) + "개^000000", "Coins you hold: ^4d4dff" + countitem(25250) + "^000000");
+	for (.@i = 0; .@i < .@size; ++.@i) {
+		.@lack = $@rr_shop_price[.@i] - countitem(25250);
+		mes mesitemlink($@rr_shop_id[.@i]) + needtr(" 코인 " + $@rr_shop_price[.@i] + "개 ", " " + $@rr_shop_price[.@i] + " coins ")
+			+ (.@lack > 0 ? needtr("^FF0000(" + .@lack + "개 부족)^000000", "^FF0000(" + .@lack + " short)^000000") : needtr("^00AA00(교환 가능)^000000", "^00AA00(ready)^000000"));
+	}
+	next;
+	mes needtr("[락 릿지 코인 교환]", "[Rock Ridge Coin Exchange]");
+	mes needtr("교환은 락 릿지 도구점(입구 312,193) 안의 ^4d4dff하워드(34,81)^000000가 담당합니다.", "Exchange with ^4d4dffHoward (34,81)^000000 inside the Rock Ridge Tool Shop (entrance 312,193).");
+	next;
+	goto L_Main;
+
+L_Equip:
+	setdialogsize(480,420);
+	mes needtr("[제니로 사는 장비]", "[Equipment for Zeny]");
+	mes needtr("락 릿지 도구점의 ^4d4dff온화한 부인(24,69)^000000이 판매합니다.", "Sold by the ^4d4dffAffable Lady (24,69)^000000 in the Tool Shop.");
+	mes mesitemlink(20820) + " / " + mesitemlink(20821) + " / " + mesitemlink(20822) + ": " + callfunc("F_InsertComma", $@RR_ZENY_GARMENT) + needtr(" 제니", " Zeny");
+	mes mesitemlink(28441) + " / " + mesitemlink(28442) + ": " + callfunc("F_InsertComma", $@RR_ZENY_ACC) + needtr(" 제니", " Zeny");
+	next;
+	mes needtr("[인챈트]", "[Enchants]");
+	mes needtr("도구점의 ^4d4dff밀수품 가공업자(17,74)^000000가 담당합니다.", "Handled by the ^4d4dffContraband Processor (17,74)^000000 in the Tool Shop.");
+	mes needtr("대상: 코인 갑옷 5종, 위의 걸칠것 3종과 액세서리 2종", "Targets: the 5 coin armors, and the 3 garments and 2 accessories above");
+	mes needtr("부여: 한 칸에 코인 " + $@RR_ENCH_COST + "개, 실패 없음 (갑옷/걸칠것 3칸, 액세서리 2칸)", "Enchant: " + $@RR_ENCH_COST + " coins per slot, never fails (armor/garment 3 slots, accessory 2)");
+	mes needtr("갑옷과 걸칠것은 제련 +9 이상이면 더 좋은 옵션 묶음을 사용합니다.", "Armor and garments at +9 or higher use a better option group.");
+	mes needtr("초기화: 코인 " + $@RR_RESET_COST + "개", "Reset: " + $@RR_RESET_COST + " coins");
+	mes needtr("^FF0000초기화하면 액세서리 " + $@RR_BREAK_ACC + "%, 갑옷과 걸칠것 " + $@RR_BREAK_ARMOR + "% 확률로 장비가 사라집니다.^000000", "^FF0000A reset destroys the item with a " + $@RR_BREAK_ACC + "% (accessory) or " + $@RR_BREAK_ARMOR + "% (armor, garment) chance.^000000");
+	next;
+	mes needtr("[메인 보상 뱃지]", "[Main Story Badge]");
+	mes needtr("메인 스토리를 마치면 두 뱃지 중 하나를 고릅니다.", "You choose one of two badges at the end of the main story.");
+	mes mesitemlink(28495) + " / " + mesitemlink(28496);
+	mes needtr("이 뱃지는 인챈트 대상이 아닙니다. 제니로 파는 자경단 뱃지와 다른 장비입니다.", "These badges cannot be enchanted. They differ from the Vigilante Badge sold for Zeny.");
+	next;
+	goto L_Main;
+
+L_Travel:
+	setdialogsize(460,360);
+	mes needtr("[락 릿지 이동]", "[Travel to Rock Ridge]");
+	if (isbegin_quest(7790) == 0) {
+		mes needtr("락 릿지에는 알베르타에서 배를 타고 갑니다.", "You reach Rock Ridge by ship from Alberta.");
+		mes needtr("알베르타 항구의 ^4d4dff카람 푸치^000000 앞으로 모셔다드릴까요? 첫 승선은 무료입니다.", "Shall I take you to ^4d4dffKaram Pucci^000000 at the Alberta harbor? The first trip is free.");
+		next;
+		if (select(needtr("알베르타로 이동", "Go to Alberta"), needtr("메인 메뉴로 돌아가기", "Back to Main Menu")) == 2)
+			goto L_Main;
+		close2;
+		warp "alberta",240,100;
+		end;
+	}
+	mes needtr("락 릿지 항구로 모셔다드릴까요?", "Shall I take you to the Rock Ridge harbor?");
+	if (rock_main_quest == 0)
+		mes needtr("^FF0000메인 스토리는 아직 시작하지 않았습니다.^000000 시작하려면 알베르타의 카람 푸치에게 말을 거세요.", "^FF0000You have not started the main story.^000000 To begin, talk to Karam Pucci in Alberta.");
+	next;
+	switch (select(needtr("락 릿지 항구로 이동", "Go to the Rock Ridge harbor"), needtr("알베르타의 카람 푸치에게 이동", "Go to Karam Pucci in Alberta"), needtr("메인 메뉴로 돌아가기", "Back to Main Menu"))) {
+	case 1:
+		close2;
+		warp "harboro1",70,215;
+		end;
+	case 2:
+		close2;
+		warp "alberta",240,100;
+		end;
+	}
+	goto L_Main;
+
+L_Story:
+	setdialogsize(480,360);
+	mes needtr("[메인 스토리]", "[Main Story]");
+	mes needtr("진행도: ^4d4dff" + rock_main_quest + " / 22^000000", "Progress: ^4d4dff" + rock_main_quest + " / 22^000000");
+	callfunc "F_NEED_RR_MainNext";
+	next;
+	if (rock_main_quest < 22) {
+		mes needtr("[메인 스토리 보상]", "[Main Story Reward]");
+		mes needtr("락 릿지 코인 " + $@RR_MAIN_COIN + "개, 자경단원의 뱃지(L)과 (R) 중 하나, 경험치 (캐릭터당 1회)", $@RR_MAIN_COIN + " Rock Ridge Coins, one Vigilante Badge (L) or (R), and EXP (once per character)");
+		mes needtr("완료하면 파이프 청소, 광석 조각, 가족의 평화, 가스 의뢰가 열립니다.", "Finishing it unlocks Pipe Cleaning, Ore Fragments, Peace of the Family and Gas.");
+		mes needtr("불꽃 축제 준비는 Lv." + $@RR_FLAME_LV + "도 필요합니다.", "The Firework Festival also needs Lv." + $@RR_FLAME_LV + ".");
+		next;
+	}
+	goto L_Main;
+
+OnInit:
+	waitingroom "락 릿지 안내",0;
+	setwaitingroomen "Rock Ridge Guide";
+	end;
+}
+
+// ── 락 릿지 카프라 직원 (창고 / 위치 저장) ───────────────────
+harboro1,291,207,5	script	카프라 직원::Kafra Employee#rockridge	4_F_KAFRA1,{
+	.@n$ = needtr("[카프라 직원]", "[Kafra Employee]");
+	mes .@n$;
+	mes needtr("카프라 서비스입니다. 무엇을 도와드릴까요?", "Kafra Services. How may I help you?");
+	next;
+	switch (select(needtr("창고 이용", "Use Storage"), needtr("위치 저장", "Save Location"), needtr("그만두기", "Quit"))) {
+	case 1:
+		close2;
+		openstorage;
+		end;
+	case 2:
+		savepoint "harboro1",355,207,1,1;
+		mes .@n$;
+		mes needtr("락 릿지에 위치를 저장했습니다.", "Your location has been saved in Rock Ridge.");
+		close;
+	}
+	mes .@n$;
+	mes needtr("길드창고는 ^4d4dff@길드창고^000000 명령어로 이용하실 수 있습니다. 좋은 하루 보내세요.", "Use the ^4d4dff@길드창고^000000 command for guild storage. Have a nice day.");
+	close;
+}

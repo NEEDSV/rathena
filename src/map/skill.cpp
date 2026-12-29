@@ -1600,6 +1600,10 @@ int32 skill_additional_effect( block_list* src, block_list *bl, uint16 skill_id,
 	if( sd && !status_isdead(*bl) && !sd->autospell.empty() )
 	{
 		for (const auto &it : sd->autospell) {
+			// NEED: hits of a skill must not autospell that same skill again (splash autospells chained without limit)
+			if (it.id == skill_id)
+				continue;
+
 			if (!(((it.battle_flag)&attack_type)&BF_WEAPONMASK &&
 				  ((it.battle_flag)&attack_type)&BF_RANGEMASK &&
 				  ((it.battle_flag)&attack_type)&BF_SKILLMASK))
