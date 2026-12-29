@@ -39,7 +39,7 @@ def main():
     check('parity: Charleston type3 slot3 rand(101,310) = 180/25/5 of 210',
           counts('npc/re/merchants/enchan_verus.txt', 326, 101, 310) == (210, 180, 25, 5))
     check('parity: Mora Attack slot2 rand(451,750) = 119 valid / 100 fail / 81 destroy',
-          counts('npc/re/merchants/enchan_mora.txt', 906, 451, 750) == (300, 119, 100, 81))
+          counts('npc/re/merchants/enchan_mora.txt', 910, 451, 750) == (300, 119, 100, 81))
     d = parity.table(os.path.join(REPO, 'npc/re/merchants/enchan_upg.txt'), 137, 1, 1300)
     check('parity: Upg physical rand(1,1300) fail 59, Expert_Archer4 200 (two ranges merged)',
           d.get(0) == 59 and d.get(4835) == 200 and d.get(4836) == 50)
@@ -52,8 +52,8 @@ def main():
     check('parity: Sarah right loop = 11 + 10x5 + overflow 39',
           list(right.values()) == [11, 10, 10, 10, 10, 10, 39] and right.get('OVERFLOW') == 39)
     mora = parity.read_lines(os.path.join(REPO, 'npc/re/merchants/enchan_mora.txt'))
-    check('parity: Mora rand window lines 898/900 = (1,525)/(451,750)',
-          parity.rand_window(mora, 898) == (1, 525) and parity.rand_window(mora, 900) == (451, 750))
+    check('parity: Mora rand window lines 902/904 = (1,525)/(451,750)',
+          parity.rand_window(mora, 902) == (1, 525) and parity.rand_window(mora, 904) == (451, 750))
 
     # 2. numbers
     for weights in ([1, 1, 1], [10001] * 6 + [2000] * 6 + [400] * 6, [180, 25, 5], [1, 99999], [3, 1]):

@@ -2,11 +2,13 @@
 same kind of entries that live patches such as 260926_egg.gpf already merged into need_data.grf).
 
   KR: enchantlist (KR) + itemdbnametbl  -> shared list patch_main.txt -> need_data.grf
-  EN: enchantlist (EN)                  -> EN list patch_en.txt       -> need_english.grf
+  EN: enchantlist (EN) + itemdbnametbl  -> EN list patch_en.txt       -> need_english.grf
 
 usage: make_gpf.py --generated <generate.py --out dir> --out <patch dir> --name <prefix>
        -> <prefix>.gpf (KR) and <prefix with _en after the date>.gpf (EN), gpf_report.json, files.txt and the
           unpacked entries under KR\\ and EN\\ for review.
+need_english.grf carries its own itemdbnametbl.lub that shadows the KR table, so the EN patch ships it too
+(2026-12-10 incident: ItemDBNameTbl popup on EN clients). NEED_EN_BUILD overrides the en_build folder.
 Each patch is read back and must hold exactly the given bytes. Never pack need_data.grf / need_english.grf.
 """
 import argparse
@@ -15,7 +17,7 @@ import json
 import os
 import sys
 
-EN_BUILD = r'E:\tools\Need\NEEDResoruce_EN\en_build'
+EN_BUILD = os.environ.get('NEED_EN_BUILD') or r'E:\tools\Need\NEEDResoruce_EN\en_build'
 sys.path.insert(0, EN_BUILD)
 sys.path.insert(0, os.path.join(EN_BUILD, 'kr_split_429'))
 import build_english as BE  # noqa: E402
@@ -39,7 +41,7 @@ def main(argv=None):
     date, _, rest = args.name.partition('_')
     patches = {
         args.name + '.gpf': ('KR', [(EL, src('client_kr', *EL.split(BS))), (IT, src('client_common', *IT.split(BS)))]),
-        '%s_en_%s.gpf' % (date, rest): ('EN', [(EL, src('client_en', *EL.split(BS)))]),
+        '%s_en_%s.gpf' % (date, rest): ('EN', [(EL, src('client_en', *EL.split(BS))), (IT, src('client_common', *IT.split(BS)))]),
     }
     os.makedirs(args.out, exist_ok=True)
     report, files = {}, []

@@ -10,6 +10,9 @@ Slot:  Parity: { Chain, Window: [lo, hi], Map: { value: RESULT | REROLL }, Empty
 Slot:  Parity: { Rand, Loop, Array, Size, Chance, Overflow: RESULT }   (Sarah-style counted pick loop)
        -> array value counts are option weights, the loop running past Size is the Overflow failure.
 Slot:  Parity: { Strings, Index, Field, Pick }   (uniform pick from an explode()d string setarray)
+Slot:  Parity: { PoolIds: line, PoolWeights: line }   (weighted pick from two parallel, possibly multi-line setarrays)
+Variant Policy: { Script, Cost, ResetCost, Destroy, Coin }   (Rock Ridge: `$@NAME = N;` policy values)
+       -> every slot cost, the reset cost and the reset destroy percentage must equal the policy script.
 Reset: Parity: { SuccessLine, Vars: { .@var: line }, RewardChain, RewardWindow }  (Vars / rewards optional;
        the inline comparison may be < <= > >= against a literal or an .@var)
        -> SUCCESS : rest must equal the inline `rand(a,b) < N` split (cross-multiplied),
@@ -35,7 +38,55 @@ import parity     # noqa: E402
 REPO = generate.REPO
 
 
+def pool_values(lines, start):
+    """integers of the `setarray x[0], ...;` statement that starts on line `start` and may span lines."""
+    text, i = '', start - 1
+    if not re.match(r'\s*setarray\s+\S+\[0\]\s*,', lines[i]):
+        raise ValueError('line %d is not a setarray' % start)
+    while True:
+        part = parity._strip(lines[i])
+        text += part + ' '
+        if ';' in part:
+            break
+        i += 1
+    return [int(x) for x in re.findall(r'(?<!\w)\d+', text.split(';')[0].split(',', 1)[1])]
+
+
+def policy_check(v):
+    """Variant Policy: costs and the reset destroy rate against the `$@NAME = N;` policy values of a script."""
+    p = v['Policy']
+    code = '\n'.join(parity._strip(x) for x in parity.read_lines(os.path.join(REPO, p['Script'])))
+
+    def value(name):
+        hits = re.findall(r'\$@%s\s*=\s*(\d+)\s*;' % re.escape(name), code)
+        if len(hits) != 1:
+            raise ValueError('$@%s is assigned %d times' % (name, len(hits)))
+        return int(hits[0])
+
+    def cost(n):
+        return {'Materials': [{'Item': p['Coin'], 'Amount': n}]}
+    enchant, reset, destroy = value(p['Cost']), value(p['ResetCost']), value(p['Destroy'])
+    problems = []
+    if any((s.get('Cost') or v.get('Cost')) != cost(enchant) for s in v['Slots']):
+        problems.append('enchant cost differs from %s=%d' % (p['Cost'], enchant))
+    if v['Reset'].get('Cost') != cost(reset):
+        problems.append('reset cost differs from %s=%d' % (p['ResetCost'], reset))
+    got = {o['Result']: int(o['Weight']) for o in v['Reset'].get('Outcomes') or []}
+    if got != {'SUCCESS': 100 - destroy, 'DESTROY': destroy}:
+        problems.append('reset outcomes %s differ from %s=%d' % (got, p['Destroy'], destroy))
+    return not problems, '; '.join(problems) or 'enchant %d, reset %d, destroy %d%%' % (enchant, reset, destroy)
+
+
 def slot_expected(script, spec, items_by_id):
+    if 'PoolIds' in spec:
+        lines = parity.read_lines(os.path.join(REPO, script))
+        ids, weights = pool_values(lines, int(spec['PoolIds'])), pool_values(lines, int(spec['PoolWeights']))
+        if len(ids) != len(weights):
+            raise ValueError('pool has %d ids and %d weights' % (len(ids), len(weights)))
+        opts = Counter()
+        for i, w in zip(ids, weights):
+            opts[items_by_id[i].aegis] += w
+        return opts, Counter()
     if 'Loop' in spec:
         lines = parity.read_lines(os.path.join(REPO, script))
         dist = parity.loop_table(lines, int(spec['Rand']), int(spec['Loop']), int(spec['Array']),
@@ -305,6 +356,11 @@ def main(argv=None):
                 checked += 1
                 failed += not ok
                 print('%-48s %s  %s' % (v['Key'] + ' targets', 'PASS' if ok else 'FAIL', detail))
+            if v.get('Policy'):
+                ok, detail = policy_check(v)
+                checked += 1
+                failed += not ok
+                print('%-48s %s  %s' % (v['Key'] + ' policy', 'PASS' if ok else 'FAIL', detail))
             for s in v.get('Slots') or []:
                 spec = s.get('Parity')
                 if s.get('UpgradeParity') and script:
@@ -335,7 +391,7 @@ def main(argv=None):
                 failed += not ok
                 total = sum(opts.values()) + sum(fails.values())
                 print('%-48s %s  script %s:%s window %s  options %d/%d  failures %s' % (
-                    where, 'PASS' if ok else 'FAIL', script, spec.get('Chain', spec.get('Loop', spec.get('Strings'))), spec.get('Window', 'loop' if 'Loop' in spec else 'pool'),
+                    where, 'PASS' if ok else 'FAIL', script, spec.get('Chain', spec.get('Loop', spec.get('Strings', spec.get('PoolIds')))), spec.get('Window', 'loop' if 'Loop' in spec else 'pool'),
                     sum(opts.values()), total, dict(fails) or '-'))
                 if not ok:
                     print('    script options-master: %s' % dict(opts - m_opts))
