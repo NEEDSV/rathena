@@ -562,7 +562,8 @@ def client_table(v, keyof, caution):
          t + b':SetSlotOrder(' + b', '.join(str(x).encode() for x in v['order']) + b')']
     L += [t + b':AddTargetItem_Duplicate(' + nelib.lua_value(keyof(name)) + b')' for name in v['targets']]
     L.append(t + b':SetCondition(' + str(v['min_refine']).encode() + b', 0)')
-    L.append(t + b':ApproveRandomOption(' + (b'true' if v['allow_random'] else b'false') + b')')
+    # 클라이언트는 항상 true (금요일 던전 QA FD-10). 랜덤 옵션 장비 거부는 서버의 AllowRandomOptions 가 맡음
+    L.append(t + b':ApproveRandomOption(true)')
     r = v['reset']
     if r is None:
         L.append(t + b':SetReset(false, 0, 0)')
